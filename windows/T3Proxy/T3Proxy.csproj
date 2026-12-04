@@ -8,6 +8,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="T3Proxy.SmokeTests" />
     <EmbeddedResource Include="../profile.t3.yaml" LogicalName="profile.t3.yaml" />
     <EmbeddedResource Include="../compatibility.csv" LogicalName="compatibility.csv" />
   </ItemGroup>

@@ -4,6 +4,7 @@ This public fork adds a native Windows manager, an independent background daemon
 
 - [Windows setup and build instructions](windows/README.md)
 - [Validation results and remaining coverage](windows/VALIDATION.md)
+- [T3 code compatibility audit and reproduced fix](windows/CODE-COMPATIBILITY.md)
 - [T3 feature compatibility checklist](windows/compatibility.csv)
 
 This is a development build. Complete live T3 feature certification is still pending. It is an independent project, not an official T3 Code or OpenAI product.

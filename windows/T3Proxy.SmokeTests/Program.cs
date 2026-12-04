@@ -79,6 +79,9 @@ try
     var key = secrets.RootElement.GetProperty("ClientKey").GetString()!;
     var managementKey = secrets.RootElement.GetProperty("ManagementKey").GetString()!;
     Check(key.Length == 64 && managementKey.Length == 64 && key != managementKey, "independent random client and management keys");
+    var launch = new T3Proxy.Store(root).LaunchArguments;
+    Check(launch.Contains("features.api_key_model_discovery=true") && launch.Contains($"model_catalog_url=\"http://127.0.0.1:{port}/v1/models\"") && launch.Contains($"experimental_bearer_token=\"{key}\""),
+        "generated T3 routing enables proxy model discovery");
     var security = new DirectoryInfo(root).GetAccessControl();
     Check(security.AreAccessRulesProtected && security.GetAccessRules(true, true, typeof(SecurityIdentifier)).Count == 3,
         "credential directory has restricted inherited access");

@@ -2,6 +2,8 @@
 
 Tested on this Windows laptop on 2026-12-04, against the source and runtime versions in `upstream.json`. This is an initial development build. Full T3 feature certification remains pending.
 
+A follow-up [code compatibility audit](CODE-COMPATIBILITY.md) reproduced and fixed missing proxy model discovery, exercised native model switches and concurrent forks, tested concurrent child-session affinity, and ran the installed Claude Code CLI through Codex translation and simulated quota failover. It also separates T3's control-plane behavior from model proxy behavior and records remaining live coverage.
+
 ## Passed
 
 - Seven complete Go package suites: the desktop core, Responses handlers, authentication manager, session extraction, runtime executors, executor helpers, and SDK service. These include the upstream continuation, interruption, steering, quota, and subagent-affinity regression tests.

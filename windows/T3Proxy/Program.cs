@@ -135,9 +135,10 @@ internal sealed class Store(string root)
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 
-    internal string LaunchArguments => "-c 'model_provider=\"t3proxy\"' -c 'model_providers.t3proxy=" +
+    internal string LaunchArguments => "-c 'model_provider=\"t3proxy\"' -c 'features.api_key_model_discovery=true' -c 'model_providers.t3proxy=" +
         "{name=\"T3 Proxy\",base_url=\"" + Endpoint + "/v1\",wire_api=\"responses\"," +
-        "requires_openai_auth=false,supports_websockets=true,http_headers={\"X-Api-Key\"=\"" +
+        "model_catalog_url=\"" + Endpoint + "/v1/models\"," +
+        "requires_openai_auth=false,supports_websockets=true,experimental_bearer_token=\"" + Connection.ClientKey + "\",http_headers={\"X-Api-Key\"=\"" +
         Connection.ClientKey + "\"}}'";
 
     internal void SetAutostart(bool enabled)

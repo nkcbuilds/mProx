@@ -12,5 +12,6 @@ try {
     Copy-Item -LiteralPath windows/upstream.json -Destination dist/windows/upstream.json
     Copy-Item -LiteralPath windows/README.md -Destination dist/windows/README.md
     Copy-Item -LiteralPath windows/VALIDATION.md -Destination dist/windows/VALIDATION.md
+    Copy-Item -LiteralPath windows/CODE-COMPATIBILITY.md -Destination dist/windows/CODE-COMPATIBILITY.md
     Get-FileHash -Algorithm SHA256 -LiteralPath dist/windows/T3Proxy.exe,dist/windows/t3proxy-core.exe
 } finally { Pop-Location }

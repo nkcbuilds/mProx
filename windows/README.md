@@ -6,6 +6,8 @@ This is an independent, local CLIProxyAPI fork for Codex accounts used through T
 
 Keep `T3Proxy.exe` and `t3proxy-core.exe` together and open `T3Proxy.exe`. Click **Start proxy**, then **Add ChatGPT account** for each account. Open **T3 setup** for the provider launch arguments and local usage-hub connection details. Create a manually configured Codex provider in T3, retaining the native Codex binary and the existing CODEX_HOME. No shared Codex configuration or live T3 settings are rewritten by this application.
 
+The launch arguments configure both inference and authenticated proxy model discovery. If upgrading from the initial build, copy the updated arguments into your manual T3 provider. Managed “Connect with ChatGPT” mode uses T3's own routing. Read the [code compatibility audit](CODE-COMPATIBILITY.md) for model-switch boundaries, other provider setup, and the exact tests performed.
+
 Closing the manager leaves the daemon running. **Stop proxy** stops the daemon and core, disconnecting active model requests. The optional **Start daemon at Windows sign-in** setting uses the current user's Windows startup entry. It does not require an administrator or keep the laptop awake. Closing T3 does not stop this proxy; continuing T3's own agent work after T3 closes depends on T3's separate background-service settings.
 
 Account credentials, connection keys, configuration, and rotating diagnostics live under `%LOCALAPPDATA%\T3Proxy`, restricted to the current user, Administrators, and SYSTEM. The listener binds to `127.0.0.1:8317`. Client and management keys are separate. Keep copied launch arguments and management keys private.
