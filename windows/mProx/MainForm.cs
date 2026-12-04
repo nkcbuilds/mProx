@@ -8,7 +8,8 @@ internal sealed class MainForm : Form
     readonly Store store;
     readonly Panel body = new(), page = new();
     readonly Label heading = new(), subtitle = new(), status = new(), note = new();
-    readonly FlowLayoutPanel filters = new(), toolbar = new();
+    readonly FlowLayoutPanel filters = new();
+    readonly Panel toolbar = new();
     readonly Dictionary<string, ActionButton> navigation = [];
     readonly List<Button> actions = [];
     readonly System.Windows.Forms.Timer timer = new() { Interval = 5000 };
@@ -18,8 +19,9 @@ internal sealed class MainForm : Form
     DateTime journalWriteTime;
     DataGridView? grid;
     string currentPage = "Quota Management", filter = "All", phase = "Checking";
-    int burnHours = 3, rangeDays = 1;
-    bool busy, polling, showEmails, projection = true, drain;
+    int burnHours = 3, rangeDays = 7, shift;
+    double usage = 1;
+    bool busy, polling, showEmails, projection = true, drain, byAccount;
     readonly bool captureMode;
 
     internal MainForm(Store store, bool captureMode = false)
@@ -30,44 +32,46 @@ internal sealed class MainForm : Form
         AutoScaleMode = AutoScaleMode.Dpi; ClientSize = new Size(1440, 960); MinimumSize = new Size(1130, 760);
         StartPosition = FormStartPosition.CenterScreen;
         SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
-        var sidebar = new Panel { Dock = DockStyle.Left, Width = 226, Padding = new Padding(14, 22, 14, 20), BackColor = Theme.Background };
+        var sidebar = new Panel { Dock = DockStyle.Left, Width = 236, Padding = new Padding(14, 22, 14, 18), BackColor = Theme.Background };
         Controls.Add(body); Controls.Add(sidebar);
         body.Dock = DockStyle.Fill; body.Padding = new Padding(32, 26, 32, 14);
-        var logo = new PixelLogo { Name = "logo", Location = new Point(20, 24), Size = new Size(48, 48) };
-        var brand = new Label { Text = "mProx", Font = Theme.Font(19, true), Location = new Point(74, 27), Size = new Size(140, 45) };
+        var logo = new PixelLogo { Name = "logo", Location = new Point(20, 22), Size = new Size(32, 32) };
+        var brand = new Label { Text = "mProx", Font = Theme.Font(14, true), Location = new Point(60, 24), Size = new Size(150, 30) };
         sidebar.Controls.Add(logo); sidebar.Controls.Add(brand);
-        var menu = new FlowLayoutPanel { Location = new Point(12, 100), Width = 202, Height = 470, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        var menu = new FlowLayoutPanel { Location = new Point(12, 82), Width = 212, Height = 470, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         sidebar.Controls.Add(menu);
-        foreach (var (name, glyph) in new[] { ("Dashboard", "\uE80F"), ("Accounts", "\uE716"), ("Quota Management", "\uE9D9"),
-            ("Connect", "\uE71B"), ("Activity", "\uE9D9"), ("Compatibility", "\uE73E"), ("Settings", "\uE713") })
+        foreach (var (name, glyph, gap) in new[] { ("Dashboard", "\uE80F", 2), ("Accounts", "\uE716", 2), ("Quota Management", "\uE9D2", 18),
+            ("Connect", "\uE71B", 2), ("Activity", "\uE81C", 2), ("Compatibility", "\uE73E", 18), ("Settings", "\uE713", 2) })
         {
-            var nav = new ActionButton { Text = name, Glyph = glyph, Navigation = true, Width = 202, Height = 44,
-                BackColor = Theme.Background, ForeColor = Theme.Muted, Margin = new Padding(0, 0, 0, 7) };
+            var nav = new ActionButton { Text = name, Glyph = glyph, Navigation = true, Width = 212, Height = 40, Font = Theme.Font(10.5f),
+                BackColor = Theme.Background, ForeColor = Theme.Muted, Margin = new Padding(0, 0, 0, gap) };
             nav.Click += (_, _) => Navigate(name); navigation.Add(name, nav); menu.Controls.Add(nav);
         }
-        var daemon = new SurfacePanel { Dock = DockStyle.Bottom, Height = 153, Padding = new Padding(12), BackColor = Theme.Surface };
-        status.SetBounds(12, 15, 170, 24); status.Font = Theme.Font(9, true); status.Text = "●  Checking proxy";
-        var local = new Label { Text = "LOCAL DAEMON", ForeColor = Theme.Muted, Font = Theme.Font(8), Location = new Point(12, 44), Size = new Size(170, 20) };
-        var start = Button("Start proxy", async () => { await Supervisor.Start(store); await RefreshData(true); }, true); start.SetBounds(12, 74, 168, 36);
-        var stop = new LinkLabel { Text = "Stop proxy", LinkColor = Theme.Muted, ActiveLinkColor = Theme.Text, AutoSize = true, Location = new Point(64, 121) };
+        var daemon = new SurfacePanel { Dock = DockStyle.Bottom, Height = 146, Padding = new Padding(12), BackColor = Theme.Surface };
+        status.SetBounds(14, 14, 180, 24); status.Font = Theme.Font(9.5f, true); status.Text = "●  Checking proxy";
+        var local = new Label { Text = "Local daemon  ·  127.0.0.1", ForeColor = Theme.Muted, Font = Theme.Font(8.5f), Location = new Point(14, 40), Size = new Size(180, 20) };
+        var start = Button("Start proxy", async () => { await Supervisor.Start(store); await RefreshData(true); }, true); start.SetBounds(14, 70, 178, 34);
+        var stop = new LinkLabel { Text = "Stop proxy", LinkColor = Theme.Muted, ActiveLinkColor = Theme.Text, AutoSize = true, Location = new Point(72, 113), Font = Theme.Font(9) };
         stop.LinkClicked += async (_, _) => await Busy(async () => {
             if (MessageBox.Show(this, "Stop the proxy? Active model requests will disconnect.", "Stop proxy", MessageBoxButtons.OKCancel) == DialogResult.OK)
             { await Supervisor.Send(store, "stop"); await PollStatus(); }
         });
         daemon.Controls.AddRange([status, local, start, stop]); sidebar.Controls.Add(daemon);
 
-        var header = new Panel { Dock = DockStyle.Top, Height = 88 };
-        heading.SetBounds(0, 1, 590, 43); heading.Font = Theme.Font(23, true);
-        subtitle.SetBounds(2, 51, 700, 24); subtitle.ForeColor = Theme.Muted;
-        privacy.Text = "Show emails"; privacy.Width = 128; privacy.Height = 40;
-        privacy.Click += (_, _) => { showEmails = !showEmails; privacy.Text = showEmails ? "Hide emails" : "Show emails"; RenderPage(); };
-        refresh.Text = "Refresh credentials"; refresh.Width = 182; refresh.Height = 40; refresh.BackColor = Theme.Text; refresh.ForeColor = Color.Black;
+        var header = new Panel { Dock = DockStyle.Top, Height = 66 };
+        heading.SetBounds(0, 4, 400, 40); heading.Font = Theme.Display(19); heading.AutoSize = true; heading.SendToBack();
+        subtitle.SetBounds(2, 16, 700, 24); subtitle.ForeColor = Theme.Muted; subtitle.Font = Theme.Font(10.5f); subtitle.AutoEllipsis = true;
+        privacy.Text = "Show emails"; privacy.Glyph = "\uE7B3"; privacy.Height = 38; privacy.BackColor = Theme.Raised; privacy.Width = privacy.Preferred;
+        privacy.Click += (_, _) => { showEmails = !showEmails; privacy.Text = showEmails ? "Hide emails" : "Show emails"; privacy.Glyph = showEmails ? "\uED1A" : "\uE7B3"; privacy.Width = privacy.Preferred; LayoutHeader(header); RenderPage(); };
+        refresh.Text = "Refresh all credentials"; refresh.Glyph = "\uE72C"; refresh.Height = 38; refresh.BackColor = Theme.Text; refresh.ForeColor = Color.Black; refresh.Width = refresh.Preferred;
         refresh.Click += async (_, _) => await Busy(() => RefreshData(true)); actions.Add(refresh);
         header.Controls.AddRange([heading, subtitle, privacy, refresh]);
-        header.Resize += (_, _) => { refresh.Location = new Point(header.Width - refresh.Width, 4); privacy.Location = new Point(refresh.Left - privacy.Width - 10, 4); heading.Width = Math.Max(100, privacy.Left - 14); };
-        filters.Dock = DockStyle.Top; filters.Height = 52; filters.WrapContents = false;
-        toolbar.Dock = DockStyle.Top; toolbar.Height = 56; toolbar.WrapContents = false;
-        note.Dock = DockStyle.Bottom; note.Height = 28; note.ForeColor = Theme.Muted; note.Font = Theme.Font(9);
+        header.Resize += (_, _) => LayoutHeader(header);
+        heading.TextChanged += (_, _) => LayoutHeader(header);
+        filters.Dock = DockStyle.Top; filters.Height = 50; filters.WrapContents = false; filters.Padding = new Padding(0, 2, 0, 0);
+        toolbar.Dock = DockStyle.Top; toolbar.Height = 54;
+        toolbar.Resize += (_, _) => LayoutToolbar();
+        note.Dock = DockStyle.Bottom; note.Height = 26; note.ForeColor = Theme.Muted; note.Font = Theme.Font(9); note.TextAlign = ContentAlignment.BottomLeft;
         note.Text = "Closing this window leaves the proxy running. Account data stays on this Windows user profile.";
         page.Dock = DockStyle.Fill; page.AutoScroll = true;
         body.Controls.Add(page); body.Controls.Add(toolbar); body.Controls.Add(filters); body.Controls.Add(header); body.Controls.Add(note);
@@ -82,6 +86,23 @@ internal sealed class MainForm : Form
         // Used only by the off-screen test harness; production has no sample-data fallback.
         credentials.Clear(); credentials.AddRange(accounts); journal = data; phase = "Ready";
         ClientSize = new Size(width, 960); Navigate(targetPage); ShowStatus();
+    }
+
+    void LayoutHeader(Panel header)
+    {
+        refresh.Location = new Point(header.Width - refresh.Width, 6); privacy.Location = new Point(refresh.Left - privacy.Width - 10, 6);
+        subtitle.Left = heading.Left + Theme.Measure(heading.Text, heading.Font) + 16; subtitle.Top = heading.Top + heading.Height - subtitle.Height - 4;
+        subtitle.Width = Math.Max(60, privacy.Left - subtitle.Left - 12);
+    }
+    void LayoutToolbar()
+    {
+        if (toolbar.Controls.Count < 2) return;
+        Control left = toolbar.Controls[0], right = toolbar.Controls[1];
+        left.Size = left.PreferredSize; right.Size = right.PreferredSize;
+        left.Location = new Point(0, 4);
+        // The date controls wrap below the analysis controls at narrow widths.
+        if (left.Width + right.Width + 16 <= toolbar.Width) { right.Location = new Point(toolbar.Width - right.Width, 4); toolbar.Height = 54; }
+        else { right.Location = new Point(0, 52); toolbar.Height = 102; }
     }
 
     void Navigate(string name)
@@ -126,34 +147,79 @@ internal sealed class MainForm : Form
         foreach (var provider in providers)
         {
             var count = provider == "All" ? credentials.Count : credentials.Count(a => a.Provider == provider);
-            var chip = new ActionButton { Text = $"{(provider == "All" ? "All" : QuotaMath.ProviderName(provider))}   {count}",
-                Width = provider == "All" ? 90 : 140, Selected = provider == filter, BackColor = Theme.Background, ForeColor = provider == filter ? Theme.Text : Theme.Muted };
+            var chip = new ActionButton { Text = provider == "All" ? "All" : QuotaMath.ProviderName(provider), Badge = count.ToString(), Flat = true, Height = 38,
+                Glyph = provider == "All" ? "\uE80A" : "", Picture = provider == "All" ? null : Theme.ProviderIcon(provider, 16),
+                Selected = provider == filter, BackColor = Theme.Background, ForeColor = provider == filter ? Theme.Text : Color.FromArgb(200, 200, 200), Margin = new Padding(0, 0, 4, 0) };
+            chip.Width = chip.Preferred;
             chip.Click += (_, _) => { filter = provider; RenderPage(); }; filters.Controls.Add(chip);
         }
     }
     IEnumerable<AccountInfo> Filtered => credentials.Where(a => filter == "All" || a.Provider == filter);
     void BuildQuota()
     {
-        void Choice(string label, int width, bool selected, Action choose)
+        var left = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Height = 44 };
+        var right = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Height = 44 };
+        ActionButton Segment(SegmentPanel group, string label, bool selected, Action choose)
         {
-            var b = new ActionButton { Text = label, Width = width, Height = 37, Selected = selected, ForeColor = selected ? Theme.Text : Theme.Muted };
-            b.Click += (_, _) => { choose(); RenderPage(); }; toolbar.Controls.Add(b);
+            var b = new ActionButton { Text = label, Height = 34, Flat = true, Selected = selected, BackColor = group.BackColor,
+                ForeColor = selected ? Theme.Text : Theme.Muted, Margin = new Padding(0, 0, 2, 0) };
+            b.Width = Math.Max(44, b.Preferred - 4); b.Click += (_, _) => { choose(); RenderPage(); }; group.Controls.Add(b); return b;
         }
-        Choice("Remaining", 108, !drain, () => drain = false); Choice("Drain rate", 100, drain, () => drain = true);
-        toolbar.Controls.Add(new Label { Text = "Burn", AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(12, 9, 10, 0) });
-        foreach (var hours in new[] { 1, 3, 6 }) Choice($"{hours}h", 43, burnHours == hours, () => burnHours = hours);
-        toolbar.Controls.Add(new Label { Text = "Range", AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(12, 9, 10, 0) });
-        foreach (var days in new[] { 1, 7 }) Choice(days == 1 ? "24h" : "7d", 48, rangeDays == days, () => rangeDays = days);
-        Choice("Projection", 103, projection, () => projection = !projection);
+        void Caption(FlowLayoutPanel host, string text) => host.Controls.Add(new Label { Text = text, AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(2, 11, 8, 0) });
+        ActionButton Menu(FlowLayoutPanel host, string text, string name, IEnumerable<(string Label, bool Checked, Action Choose)> items)
+        {
+            var menu = new ContextMenuStrip { Renderer = new DarkMenuRenderer(), ShowImageMargin = true, Font = Theme.Font(10) };
+            foreach (var (label, check, choose) in items)
+            {
+                if (label == "-") { menu.Items.Add(new ToolStripSeparator()); continue; }
+                var item = new ToolStripMenuItem(label) { Checked = check, Padding = new Padding(0, 3, 0, 3) };
+                item.Click += (_, _) => { choose(); RenderPage(); }; menu.Items.Add(item);
+            }
+            var b = new ActionButton { Text = text, Name = name, Dropdown = true, Menu = menu, Height = 36, BackColor = Color.FromArgb(17, 17, 17), Margin = new Padding(0, 1, 12, 0) };
+            b.Width = b.Preferred; b.Disposed += (_, _) => menu.Dispose(); host.Controls.Add(b); return b;
+        }
+
+        var mode = new SegmentPanel(); left.Controls.Add(mode);
+        Segment(mode, "Remaining", !drain, () => drain = false); Segment(mode, "Drain rate", drain, () => drain = true);
+        Caption(left, "Burn rate");
+        var burn = new SegmentPanel(); left.Controls.Add(burn);
+        foreach (var hours in new[] { 1, 3, 6 }) Segment(burn, $"{hours}h", burnHours == hours, () => burnHours = hours);
+        Caption(left, "Future usage");
+        var usages = new[] { ("Same as now", 1.0), ("Half as much", .5), ("50% more", 1.5), ("Double", 2.0) };
+        Menu(left, projection ? usages.First(u => u.Item2 == usage).Item1 : "Hidden", "usage",
+            usages.Select(u => (u.Item1, projection && usage == u.Item2, (Action)(() => { usage = u.Item2; projection = true; })))
+                .Append(("-", false, () => { })).Append(("Hide projection", !projection, () => projection = false)));
+        var accountsToggle = new ActionButton { Text = "By account", Height = 36, Selected = byAccount, BackColor = Color.FromArgb(17, 17, 17),
+            ForeColor = byAccount ? Theme.Text : Theme.Muted, Margin = new Padding(0, 1, 0, 0) };
+        accountsToggle.Width = accountsToggle.Preferred; accountsToggle.Click += (_, _) => { byAccount = !byAccount; RenderPage(); };
+        left.Controls.Add(accountsToggle);
+
+        var now = DateTimeOffset.UtcNow;
+        var windowStart = now.AddHours(-rangeDays * 24 * .3).AddDays(shift * rangeDays);
+        var windowEnd = windowStart.AddDays(rangeDays);
+        string DateText(DateTimeOffset at) => rangeDays == 1 ? at.ToLocalTime().ToString("MMM d, h tt") : at.ToLocalTime().ToString("MMM d");
+        Menu(right, $"{DateText(windowStart)} to {DateText(windowEnd)}", "range",
+            new[] { ("24 hours", 1), ("7 days", 7), ("14 days", 14) }.Select(r => (r.Item1, rangeDays == r.Item2, (Action)(() => { rangeDays = r.Item2; shift = 0; }))));
+        ActionButton Nav(string text, string glyph, Action act, int width)
+        {
+            var b = new ActionButton { Text = text, Glyph = glyph, Height = 36, Flat = text.Length == 0, BackColor = Color.FromArgb(17, 17, 17), Width = width, Margin = new Padding(0, 1, 6, 0) };
+            b.Click += (_, _) => { act(); RenderPage(); }; right.Controls.Add(b); return b;
+        }
+        Nav("", "\uE76B", () => shift--, 36);
+        Nav("Today", "", () => shift = 0, 72).Selected = shift == 0;
+        Nav("", "\uE76C", () => shift++, 36).Margin = Padding.Empty;
+        toolbar.Controls.Add(left); toolbar.Controls.Add(right); LayoutToolbar();
+
         if (filter is not ("All" or "codex")) { AddMessage("Quota support", "This provider's credentials are visible in Accounts. Quota collection in this Windows build currently supports Codex accounts."); return; }
         var stack = Stack();
         foreach (var kind in new[] { "Session", "Weekly" })
         {
-            var card = new QuotaCard { Pool = QuotaMath.Pool(journal, Filtered, kind, DateTimeOffset.UtcNow, burnHours),
-                ObservedAt = journal.UpdatedAt, RangeDays = rangeDays, BurnHours = burnHours, Projection = projection, DrainView = drain };
+            var card = new QuotaCard { Pool = QuotaMath.Pool(journal, Filtered, kind, now, burnHours), ObservedAt = journal.UpdatedAt, Now = now,
+                Start = windowStart, End = windowEnd, RangeDays = rangeDays, BurnHours = burnHours, Projection = projection, DrainView = drain,
+                Usage = usage, ShowAccounts = byAccount };
             AddStack(stack, card);
         }
-        AddStack(stack, Paragraph("Each enabled account contributes up to 100 percentage points per window. These totals describe reported limits; they do not combine Business credits or guarantee interchangeable capacity. History is retained locally for 30 days.", 58));
+        AddStack(stack, Paragraph("Each enabled account contributes up to 100 percentage points per window. Totals describe reported limits; they do not combine Business credits or guarantee interchangeable capacity. Projections assume the selected usage and repeat each reported window length. History is kept locally for 30 days.", 58));
     }
     void BuildDashboard()
     {
