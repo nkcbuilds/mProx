@@ -1,0 +1,42 @@
+config-version: 8
+server:
+  host: "127.0.0.1"
+  port: 8317
+  shutdown-timeout: 15
+management:
+  allow-remote: false
+  secret-key: "{{MANAGEMENT_KEY}}"
+  disable-control-panel: true
+access:
+  api-keys: ["{{CLIENT_KEY}}"]
+routing:
+  strategy: "round-robin"
+  session-affinity: true
+  session-affinity-ttl: "168h"
+  session-affinity-subagents: true
+  session-affinity-rebind-on: "quota"
+  retry:
+    request-retry: 1
+    max-retry-credentials: 5
+    max-retry-interval: 0
+  cooldown:
+    disable-cooling: false
+    save-cooldown-status: true
+requests:
+  passthrough-headers: true
+client:
+  codex:
+    optimize-multi-agent-v2: true
+upstream:
+  codex:
+    response-steering: true
+    stream-bootstrap-buffering: true
+oauth:
+  auth-dir: "{{AUTH_DIR}}"
+observability:
+  logs:
+    request-log: false
+    logging-to-file: false
+    error-logs-max-files: 3
+  usage:
+    usage-statistics-enabled: true

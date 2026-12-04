@@ -1,6 +1,9 @@
 # Binaries
 cli-proxy-api
 *.exe
+/dist/
+/windows/**/bin/
+/windows/**/obj/
 
 # Configuration
 config.yaml
