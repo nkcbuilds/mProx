@@ -134,7 +134,11 @@ internal sealed class QuotaCollector(Store store) : IDisposable
 
 internal sealed record PoolPoint(DateTimeOffset At, double Remaining, double? DrainPerHour = null);
 internal sealed record PoolView(string Kind, int Total, int Loaded, double Remaining, bool Fresh,
-    List<PoolPoint> History, double? BurnPerHour, DateTimeOffset? NextReset, List<(QuotaWindow Window, double? Burn)> Windows);
+    List<PoolPoint> History, double? BurnPerHour, DateTimeOffset? NextReset, List<(QuotaWindow Window, double? Burn)> Windows)
+{
+    // Per-account remaining history, keyed by hashed identity; only complete pool batches are included.
+    internal Dictionary<string, List<PoolPoint>> Series { get; init; } = [];
+}
 
 internal static class QuotaMath
 {
@@ -164,11 +168,12 @@ internal static class QuotaMath
             }
             history.Add(new(batch.At, batch.Samples.Values.Sum(s => 100 - s.Used), drain));
         }
+        var series = active.ToDictionary(id => id, id => batches.Where(b => b.Samples.ContainsKey(id)).Select(b => new PoolPoint(b.At, 100 - b.Samples[id].Used)).ToList());
         var windows = current.Select(a => (a.Window, Burn(journal.Samples.Where(s => s.Id == a.Id && s.Kind == kind && s.At >= now.AddHours(-burnHours))))).ToList();
         double? burn = fresh && windows.All(w => w.Item2.HasValue) ? windows.Sum(w => w.Item2!.Value) : null;
         var resets = current.Where(w => w.Window.ResetAt > now.ToUnixTimeSeconds()).Select(w => DateTimeOffset.FromUnixTimeSeconds(w.Window.ResetAt)).ToList();
         return new(kind, active.Count, current.Count, current.Sum(a => 100 - a.Window.Used), fresh,
-            history, burn, resets.Count > 0 ? resets.Min() : null, windows);
+            history, burn, resets.Count > 0 ? resets.Min() : null, windows) { Series = series };
     }
 
     internal static double? Burn(IEnumerable<QuotaSample> source)
@@ -186,15 +191,71 @@ internal static class QuotaMath
         return hours >= 1d / 30 ? used / hours : null;
     }
 
-    internal static double Project(PoolView pool, DateTimeOffset from, DateTimeOffset at)
+    internal static double Project(PoolView pool, DateTimeOffset from, DateTimeOffset at, double usage = 1)
+        => pool.Windows.Sum(item => ProjectWindow(item.Window, item.Burn, from, at, usage));
+
+    // Before the reported reset the window drains from its reported usage. Later resets repeat at the
+    // reported window length, assuming usage continues at the selected rate. Without a reported length
+    // only the next reset is applied.
+    internal static double ProjectWindow(QuotaWindow w, double? burn, DateTimeOffset from, DateTimeOffset at, double usage = 1)
     {
-        return pool.Windows.Sum(item => {
-            var (w, burn) = item;
-            if (burn is null) return double.NaN;
+        if (burn is null) return double.NaN;
+        var rate = burn.Value * usage;
+        var reset = w.ResetAt > 0 ? DateTimeOffset.FromUnixTimeSeconds(w.ResetAt) : DateTimeOffset.MaxValue;
+        if (at < reset) return Math.Max(0, 100 - w.Used - rate * (at - from).TotalHours);
+        var last = reset;
+        if (w.DurationSeconds > 0)
+            last = reset.AddSeconds(Math.Floor((at - reset).TotalSeconds / w.DurationSeconds) * w.DurationSeconds);
+        return Math.Max(0, 100 - rate * (at - last).TotalHours);
+    }
+
+    internal static IEnumerable<DateTimeOffset> Resets(QuotaWindow w, DateTimeOffset after, DateTimeOffset until)
+    {
+        if (w.ResetAt <= 0) yield break;
+        var at = DateTimeOffset.FromUnixTimeSeconds(w.ResetAt);
+        while (at <= until)
+        {
+            if (at > after) yield return at;
+            if (w.DurationSeconds <= 0) yield break;
+            at = at.AddSeconds(w.DurationSeconds);
+        }
+    }
+
+    // Quota returned to the pool at each reset time, from the projection just before it.
+    internal static List<(DateTimeOffset At, double Gain)> ResetGains(PoolView pool, DateTimeOffset from, DateTimeOffset until, double usage = 1) =>
+        pool.Windows.SelectMany(item => Resets(item.Window, from, until).Select(at => (At: at,
+                Gain: 100 - ProjectWindow(item.Window, item.Burn, from, at.AddMilliseconds(-1), usage))))
+            .GroupBy(r => r.At).Select(g => (g.Key, g.Sum(r => r.Gain))).Where(r => double.IsFinite(r.Item2)).OrderBy(r => r.Key).ToList();
+
+    // First moment the whole pool reaches zero, scanned at a resolution fine enough for chart labels.
+    internal static DateTimeOffset? PoolEmpty(PoolView pool, DateTimeOffset from, DateTimeOffset until, double usage = 1)
+    {
+        if (pool.Total == 0 || pool.BurnPerHour is not > 0 || usage <= 0) return null;
+        var step = TimeSpan.FromTicks(Math.Max(TimeSpan.FromMinutes(1).Ticks, (until - from).Ticks / 4000));
+        for (var at = from; at <= until; at += step)
+            if (Project(pool, from, at, usage) <= .05) return at;
+        return null;
+    }
+
+    // Earliest moment any single account in the pool reaches zero.
+    internal static DateTimeOffset? FirstEmpty(PoolView pool, DateTimeOffset from, DateTimeOffset until, double usage = 1)
+    {
+        DateTimeOffset? first = null;
+        foreach (var (w, burn) in pool.Windows)
+        {
+            if (burn is not > 0 || usage <= 0) continue;
+            var rate = burn.Value * usage;
+            if (100 / rate > 24 * 400) continue; // effectively never within any chart range
             var reset = w.ResetAt > 0 ? DateTimeOffset.FromUnixTimeSeconds(w.ResetAt) : DateTimeOffset.MaxValue;
-            // Only the next reported reset is used; no invented recurring reset schedule.
-            return at >= reset ? Math.Max(0, 100 - burn.Value * (at - reset).TotalHours) :
-                Math.Max(0, 100 - w.Used - burn.Value * (at - from).TotalHours);
-        });
+            var empty = from.AddHours((100 - w.Used) / rate);
+            if (empty >= reset)
+            {
+                // After a reset, a full window lasts 100 / rate hours; it empties only if that is shorter than the window.
+                var full = TimeSpan.FromHours(100 / rate);
+                empty = w.DurationSeconds <= 0 || full.TotalSeconds < w.DurationSeconds ? reset + full : DateTimeOffset.MaxValue;
+            }
+            if (empty <= until && (first is null || empty < first)) first = empty;
+        }
+        return first;
     }
 }

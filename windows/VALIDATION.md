@@ -46,3 +46,17 @@ The app was renamed from T3 Proxy to mProx (`mProx.exe`, `mprox-core.exe`, data 
 - Process smoke test: 23 of 23 checks passed against the packaged build, including the `mprox` provider ID in generated launch arguments.
 - UI test: 31 of 31 checks passed, including a new check that the mProx brand and pixel logo render.
 - Native Codex fixtures (installed `codex.exe` app-server against a simulated backend): model discovery, tool/fork/resume across accounts, and model switch with concurrent forks all passed with the `mprox` provider ID.
+
+## Quota dashboard redesign (2026-12-04)
+
+The quota view now has the following:
+
+- Grouped toolbar controls.
+- Provider tabs with icons and counts.
+- Pool-empty, first-empty, next-reset and burn statistics.
+- A larger chart with reset step labels, a projected-empty marker and a hover readout.
+- A future-usage multiplier, an optional per-account overlay, and 24-hour / 7-day / 14-day date navigation.
+
+Projections now repeat resets at each window's reported length. Narrow windows move the statistics under the headline figure.
+
+- UI test: 37 of 37 checks passed. New checks cover recurring resets, the usage multiplier, empty-time calculations, reset gains, the date range, the per-account overlay and hiding the projection.

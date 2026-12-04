@@ -51,6 +51,14 @@ internal static class Program
             Check(QuotaMath.Burn([new(now.AddHours(-1), "x", "Session", 20, reset), new(now, "x", "Session", 25, reset)]) is null, "missing collection intervals do not invent a burn rate");
             Check(QuotaMath.Burn([new(now, "x", "Session", 20, reset)]) is null, "a single observation never produces a forecast");
             Check(QuotaMath.Project(pool, now, now.AddHours(1)) < pool.Remaining && QuotaMath.Project(pool, now, now.AddHours(3)) > 499, "forecast drains and applies the next reported reset");
+            Check(QuotaMath.Project(pool, now, now.AddHours(7.9)) < 490 && QuotaMath.Project(pool, now, now.AddHours(8)) > 499, "projection repeats each reported window length");
+            Check(QuotaMath.Project(pool, now, now.AddHours(2), 2) < QuotaMath.Project(pool, now, now.AddHours(2)), "future usage multiplier changes the projection");
+            var weekly = QuotaMath.Pool(journal, accounts, "Weekly", now, 3);
+            Check(QuotaMath.FirstEmpty(weekly, now, now.AddDays(14), 100) is { } firstEmpty && Math.Abs((firstEmpty - now).TotalHours - 58 / 42.0) < .02 &&
+                QuotaMath.PoolEmpty(weekly, now, now.AddDays(14), 100) is { } poolEmpty && Math.Abs((poolEmpty - now).TotalHours - 58 / 42.0) < .1,
+                "first-account and pool empty times follow burn and remaining quota");
+            Check(QuotaMath.PoolEmpty(pool, now, now.AddDays(14)) is null && QuotaMath.ResetGains(pool, now, now.AddHours(4)).Single().Gain is > 95 and < 105,
+                "resets report the quota they return without inventing exhaustion");
             var changedPool = QuotaMath.Pool(journal, accounts.Append(accounts[0] with { Id = "new-account" }), "Session", now, 3);
             Check(changedPool.History.Count == 0 && !changedPool.Fresh, "new pool membership cannot reuse an incomplete historical total");
             using (var payload = JsonDocument.Parse("""{"rate_limit":{"primary_window":{"used_percent":101},"secondary_window":{"used_percent":34,"reset_at":999999999999999}}}"""))
@@ -66,7 +74,12 @@ internal static class Program
             Capture(form, Path.Combine(output, "quota-five-accounts.png"));
             Check(All(form).OfType<QuotaCard>().Count() == 2, "quota view renders session and weekly cards");
             Check(All(form).OfType<PixelLogo>().Count() == 1 && All(form).OfType<Label>().Any(l => l.Text == "mProx") && form.Text == "mProx", "mProx brand and pixel logo render");
-            Check(All(form).OfType<Button>().Any(b => b.Text == "All   5"), "provider filters appear on the first window render");
+            Check(All(form).OfType<ActionButton>().Any(b => b.Text == "All" && b.Badge == "5") && All(form).OfType<ActionButton>().Any(b => b.Text == "Codex" && b.Picture != null),
+                "provider filters with icons and counts appear on the first window render");
+            var card = All(form).OfType<QuotaCard>().First();
+            var hover = typeof(Control).GetMethod("OnMouseMove", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            hover.Invoke(card, [new MouseEventArgs(MouseButtons.None, 0, card.Width - 300, 260, 0)]);
+            Capture(form, Path.Combine(output, "quota-hover.png"));
             var privacy = Find(form, "Show emails"); privacy.PerformClick();
             Find(form, "Accounts").PerformClick(); Application.DoEvents();
             var grid = All(form).OfType<DataGridView>().Single();
@@ -86,8 +99,13 @@ internal static class Program
             Find(form, "Drain rate").PerformClick(); Application.DoEvents();
             Check(All(form).OfType<QuotaCard>().All(c => c.DrainView), "drain toolbar changes chart behavior");
             Capture(form, Path.Combine(output, "drain-minimum-width.png"));
-            Find(form, "7d").PerformClick(); Find(form, "6h").PerformClick(); Find(form, "Projection").PerformClick();
-            Check(All(form).OfType<QuotaCard>().All(c => c.RangeDays == 7 && c.BurnHours == 6 && !c.Projection), "range, burn window and projection controls update charts");
+            PickMenu(form, "range", "14 days"); Find(form, "6h").PerformClick(); Find(form, "By account").PerformClick();
+            Check(All(form).OfType<QuotaCard>().All(c => c.RangeDays == 14 && c.BurnHours == 6 && c.ShowAccounts && (c.End - c.Start).TotalDays == 14), "range, burn window and per-account controls update charts");
+            Find(form, "Remaining").PerformClick(); PickMenu(form, "usage", "Double");
+            Check(All(form).OfType<QuotaCard>().All(c => c.Usage == 2 && c.Projection), "future usage menu updates projections");
+            Capture(form, Path.Combine(output, "quota-accounts-14d.png"));
+            PickMenu(form, "usage", "Hide projection");
+            Check(All(form).OfType<QuotaCard>().All(c => !c.Projection), "projection can be hidden");
             form.LoadPreview([], QuotaJournal.Empty, width: 1440); Application.DoEvents();
             Capture(form, Path.Combine(output, "quota-empty.png"));
             Check(All(form).OfType<QuotaCard>().All(c => c.Pool.Total == 0 && c.Pool.History.Count == 0), "empty state has no fabricated account or chart data");
@@ -103,6 +121,11 @@ internal static class Program
         }
     }
     static Button Find(Control root, string text) => All(root).OfType<Button>().Single(b => b.Text == text);
+    static void PickMenu(Control root, string name, string item)
+    {
+        var button = All(root).OfType<ActionButton>().Single(b => b.Name == name);
+        button.Menu!.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == item).PerformClick(); Application.DoEvents();
+    }
     static IEnumerable<Control> All(Control root)
     {
         foreach (Control child in root.Controls) { yield return child; foreach (var descendant in All(child)) yield return descendant; }
