@@ -1,70 +1,131 @@
 <div align="center">
 
-<img src="docs/mprox-logo.png" alt="mProx logo: a pixel-art crescent moon with three linked stars" width="128" height="128">
+<img src="docs/mprox-logo.png" alt="mProx logo: a pixel-art crescent moon with three linked stars" width="112" height="112">
 
 # mProx
 
-**One local endpoint for all your ChatGPT accounts, built to work properly with T3 Code on Windows.**
+**Pool your ChatGPT accounts behind one local endpoint, so your coding agents in T3 Code keep working when one account runs out.**
 
-[Get started](#get-started) · [Connect T3 Code](#connect-t3-code) · [How it works](#how-it-works) · [Build](#build-from-source) · [Credits](#credits)
+A Windows desktop app and background daemon. A fork of [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI), rebuilt to work properly with [T3 Code](https://github.com/pingdotgg/t3code).
+
+![Platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0b0b0b)
+![License: MIT](https://img.shields.io/badge/license-MIT-0b0b0b)
+![Status: development build](https://img.shields.io/badge/status-development%20build-0b0b0b)
+
+[Why](#why-mprox-exists) · [Features](#what-you-get) · [Get started](#get-started) · [Connect T3 Code](#connect-t3-code) · [How it works](#how-it-works) · [Account switching](#how-account-switching-works) · [Build](#build-from-source) · [Credits](#credits)
 
 </div>
 
-mProx is a small Windows desktop app and background daemon. It pools several ChatGPT / Codex accounts (for example, five Business seats) behind one local, OpenAI-compatible endpoint, so your coding agents can keep working when one account hits its limit.
+![The mProx quota dashboard showing pooled session limits for five accounts, with recorded and projected usage](docs/mprox-dashboard.png)
 
-It is a fork of [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI), reworked for **T3 Code** on Windows. Stock CLIProxyAPI can break T3 Code features such as subagents, task IDs, forked threads and session handoffs, and it is managed through a browser panel. mProx fixes those issues and runs as a normal desktop app.
+<sub>The quota dashboard, shown with synthetic test data for five accounts.</sub>
 
 > [!NOTE]
-> mProx is an independent project. It is not affiliated with or endorsed by T3 Code, OpenAI, or the CLIProxyAPI maintainers. It is a development build: automated protocol and Windows checks pass, but live certification of every T3 Code feature is still in progress. See [VALIDATION.md](windows/VALIDATION.md).
+> mProx is an independent project. It is not affiliated with or endorsed by T3 Code, OpenAI or the CLIProxyAPI maintainers. It is a development build: the automated protocol and Windows checks pass, but every T3 Code feature has not yet been certified live with real accounts. See [validation results](windows/VALIDATION.md).
+
+## Why mProx exists
+
+If you have several ChatGPT seats, for example five Business accounts, each has its own 5-hour and weekly Codex limits. Heavy agent work in T3 Code drains one account quickly while the others sit unused. A local proxy like CLIProxyAPI can put all your accounts behind a single endpoint. In practice, using it with T3 Code on Windows caused problems:
+
+- **Agent features broke.** T3 Code's subagents, task IDs, forked threads and session handoffs rely on one conversation's requests staying consistent. When requests from the same conversation, or from a subagent and its parent, were spread across different accounts, those workflows broke.
+- **Models went missing.** The default way of connecting routed requests to the proxy but did not let Codex discover the pool's models, so T3 Code's model picker could show the wrong list.
+- **It was awkward to run on Windows.** Setup and management happened through a browser web panel and keys pasted around. The proxy stopped when you closed its window.
+
+mProx keeps CLIProxyAPI's proxy engine and fixes those problems:
+
+- A profile tuned for T3 Code: conversations stick to one account, and subagents follow their parent.
+- A native Windows app, so there's no browser dashboard to manage.
+- A background daemon that keeps running after you close the window.
 
 ## What you get
 
-- **A native Windows app, no browser dashboard.** Accounts, quotas, diagnostics and settings all live in a desktop window. The only browser step is OpenAI's own sign-in when you add an account.
-- **A daemon that keeps running.** Close the window and the proxy keeps serving requests. You can optionally start it when you sign in to Windows; no administrator rights are needed.
-- **T3 Code compatibility fixes.** Each conversation stays on one account, and subagents and forks inherit their parent's account. Native Codex multi-agent, full-duplex Responses WebSockets and steering pass through intact. Accounts change only on quota or auth failures, and only where a retry is safe.
-- **Pooled quota view.** Session and weekly limits for every account, history, burn rate and a reset-aware forecast. Emails are hidden by default.
-- **Private by default.** The proxy listens only on `127.0.0.1`. Credentials and keys stay in your Windows profile with restricted permissions. Model catalogs ship inside the app, so mProx does not call home to any proxy-project server.
+- **One endpoint, many accounts.** T3 Code and Codex talk to `http://127.0.0.1:8317`, and mProx spreads work across every ChatGPT account you add.
+- **T3 Code features keep working.** Conversations stay on one account. Subagents and forks use their parent's account. Native Codex multi-agent, full-duplex Responses WebSockets and steering pass straight through.
+- **Automatic failover.** When an account runs out of quota, its conversations move to an account that still has quota. See [how switching works](#how-account-switching-works).
+- **A native desktop app.** Manage accounts, quotas, diagnostics and settings in a normal Windows window. The only browser step is OpenAI's own sign-in when you add an account.
+- **Runs in the background.** Close the window and the proxy keeps serving. You can optionally start it when you sign in to Windows, without administrator rights.
+- **Quota dashboard.** Session and weekly limits for the whole pool, with history, burn rate, a reset-aware forecast, and when the pool or the first account will run out.
+- **Private by default.** The proxy listens only on your own machine. Credentials stay in your Windows profile. Model lists ship inside the app, so mProx never calls home to a proxy-project server.
 
 ## Get started
 
 1. [Build](#build-from-source) `mProx-windows-x64.zip`, or download it from Releases once one is published. Extract it anywhere.
 2. Keep `mProx.exe` and `mprox-core.exe` in the same folder, then open **mProx.exe**.
-3. Click **Start proxy**.
-4. Open **Accounts → Add ChatGPT account** and sign in. Repeat this for each account.
+3. Click **Start proxy** at the bottom of the sidebar.
+4. Go to **Accounts → Add ChatGPT account** and sign in with OpenAI. Repeat this for each account.
 
-That's it. The proxy now runs in the background at `http://127.0.0.1:8317`.
+The proxy now runs in the background at `http://127.0.0.1:8317`, and quota readings start appearing within a few minutes.
 
 ## Connect T3 Code
 
-Open the **Connect** page in mProx and follow the three steps:
+Open the **Connect** page in mProx:
 
-1. In T3 Code, go to **Settings → Providers** and add a **manually configured Codex** instance. Keep the native Codex binary and your existing `CODEX_HOME`.
-2. Click **Copy launch arguments** in mProx, paste them into that instance, and use it for your threads. The arguments enable both inference and authenticated model discovery.
-3. *(Optional)* To see pooled usage inside T3 Code, add the local hub address and management key under **Usage providers**.
+1. In T3 Code, open **Settings → Providers** and add a **manually configured Codex** instance. Keep the native Codex binary and your existing `CODEX_HOME`.
+2. In mProx, click **Copy launch arguments**, paste them into that instance, and use it for your threads. The arguments register a provider called `mprox`, which covers both requests and model discovery.
+3. *(Optional)* To see pooled usage inside T3 Code, add the hub address and management key from the same page under **Usage providers**.
 
-mProx never edits your T3 Code or Codex settings. T3 Code's separately managed "Connect with ChatGPT" mode does not go through mProx. Treat the copied arguments and keys like passwords.
+mProx never edits your T3 Code or Codex settings. T3 Code's built-in "Connect with ChatGPT" mode does not go through mProx. Treat the copied arguments and keys like passwords.
 
 ## How it works
 
 ```text
-T3 Code / Codex  ──►  mprox-core (127.0.0.1:8317)  ──►  ChatGPT account 1..N
-                          ▲
-                          │ supervised, restarted on crash
-                   mProx.exe --daemon  ◄──  mProx.exe (window, optional)
+ T3 Code / Codex / other clients
+            │  OpenAI-compatible requests (client key)
+            ▼
+ ┌──────────────────────────────┐      ┌──────────────────────────┐
+ │ mprox-core  127.0.0.1:8317   │ ───► │ ChatGPT account 1 … N    │
+ │ routing · affinity · failover│      │ (your OAuth sign-ins)    │
+ └──────────────▲───────────────┘      └──────────────────────────┘
+                │ starts, watches, restarts
+ ┌──────────────┴───────────────┐
+ │ mProx.exe --daemon           │  polls usage every 5 min,
+ │ supervisor + quota collector │  writes quota history
+ └──────────────▲───────────────┘
+                │ local control pipe (your Windows user only)
+ ┌──────────────┴───────────────┐
+ │ mProx.exe (desktop window)   │  optional; close it any time
+ └──────────────────────────────┘
 ```
 
-- `mProx.exe` is the desktop manager. With `--daemon`, it supervises the core, restarts it if it crashes, and collects quota usage every five minutes.
-- `mprox-core.exe` is the proxy itself, built from the CLIProxyAPI SDK with a T3-focused profile: session affinity, subagent binding, bootstrap buffering and bounded retries across five accounts.
-- Data lives in `%LOCALAPPDATA%\mProx`, readable only by your user, Administrators and SYSTEM.
+**Three pieces**
 
-Command line: `mProx.exe --start | --stop | --status | --daemon`, plus `--data <folder>` for an isolated profile.
+- **`mprox-core.exe`** is the proxy. It is CLIProxyAPI's engine running a T3-focused profile. It translates and forwards requests, holds your account tokens, and decides which account serves each request.
+- **The daemon** is `mProx.exe --daemon`. It owns the core: it starts it, restarts it if it crashes, and stops it gracefully, letting in-flight requests finish first. Every five minutes it reads each account's usage from OpenAI's usage endpoint and saves the readings to a local history. This doesn't spend any of your quota.
+- **The desktop window** is just a viewer and controller. It talks to the daemon over a named pipe that only your Windows user can open, and to the core through a separate management key. Closing it changes nothing.
 
-More detail:
+**Data and security**
 
-- [Desktop app and account-switching notes](windows/README.md)
-- [T3 Code compatibility audit](windows/CODE-COMPATIBILITY.md)
-- [Feature checklist](windows/compatibility.csv)
-- [Validation results](windows/VALIDATION.md)
+- Everything lives in `%LOCALAPPDATA%\mProx`, readable only by your user, Administrators and SYSTEM.
+- The client key that apps use for requests can't manage accounts. Account management needs a separate key that only the desktop app uses.
+- Quota history stores hashed account identities, never emails, tokens or account IDs. Emails are hidden in the app until you click **Show emails**.
+
+## How account switching works
+
+Account switching is automatic and works per conversation:
+
+1. **New conversations are spread out.** Each new conversation goes to the next healthy account in turn (round-robin), so load is shared across the pool.
+2. **A conversation then stays on its account.** For up to 7 days, every request in that conversation uses the same account. Subagents and forks inherit their parent's account. This is what keeps T3 Code's task IDs, forks and handoffs working.
+3. **Switching starts when an account runs out.** mProx switches when OpenAI reports the account's limit is used up (a usage-limit error), or when its sign-in fails or expires. It does not switch early at a fixed percentage such as 90%. Each account is used up to its real limit.
+4. **The empty account rests until its reset.** It goes into cooldown until the reset time OpenAI reports, and new work skips it. The cooldown survives restarts. Once the reset passes, the account rejoins the pool automatically.
+5. **The conversation moves and continues.** Its binding moves to an account that still has quota. One request tries up to five accounts before giving up.
+6. **Brief hiccups don't move anything.** Timeouts, server errors and dropped streams are retried for that request, but the conversation stays bound to its original account.
+7. **Nothing is ever done twice.** A request is only retried on another account if no output has reached T3 Code yet. Once a tool call or reply has started streaming, mProx won't silently replay it elsewhere, because that could run the same action twice.
+
+The **Quota Management** page shows how close you are to that point. You can see each pool's remaining percentage, when the first account will run out ("First empty"), when the whole pool will ("Pool empty"), and how much the next reset returns. Use **Future usage** to see what happens if you work at half or double your current pace. Use **By account** to see each account's line.
+
+## Using the app
+
+| Page | What it's for |
+| --- | --- |
+| **Dashboard** | Pool overview and shortcuts |
+| **Accounts** | Add, re-sign-in, enable or disable accounts; session and weekly quota per account |
+| **Quota Management** | Pooled charts, forecasts, burn rate, history (24 hours / 7 days / 14 days) |
+| **Connect** | Launch arguments and hub details for T3 Code |
+| **Activity** | Daemon diagnostics (never model transcripts) |
+| **Compatibility** | Which T3 Code features are verified, and how |
+| **Settings** | Start at Windows sign-in, data folder, privacy |
+
+Command line: `mProx.exe --start | --stop | --status | --daemon`. Add `--data <folder>` to use a separate profile.
 
 ## Build from source
 
@@ -76,12 +137,36 @@ Requirements: Windows, Go 1.26.10+, .NET SDK 9.
 
 This produces `dist/windows` and `dist/mProx-windows-x64.zip`, a self-contained x64 build with SHA-256 hashes and a provenance record. Test commands are in [windows/README.md](windows/README.md#build-and-test).
 
+More detail:
+
+- [Desktop app and switching notes](windows/README.md)
+- [T3 Code compatibility audit](windows/CODE-COMPATIBILITY.md)
+- [Feature checklist](windows/compatibility.csv)
+- [Validation results](windows/VALIDATION.md)
+
+## Limitations
+
+- Windows x64 only.
+- Quota tracking and desktop sign-in support Codex / ChatGPT accounts only. Other providers configured in the core appear in Accounts but have no quota charts.
+- Model lists are fixed at build time. Rebuild to pick up newly released models.
+- Forecasts are estimates based on recent usage, not guarantees. Pooled percentages don't add up to a single larger quota.
+- Live certification of every T3 Code feature with real accounts is still in progress.
+
 ## Credits
 
-mProx is a fork of **[CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)** by the router-for-me contributors. All the protocol translation, OAuth and executor work comes from that project. This fork adds the Windows app, daemon, T3 Code profile and compatibility tests. It no longer tracks the original repository. For CLIProxyAPI's own features, providers and documentation, see the original project.
+mProx is a fork of **[CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)** by the router-for-me contributors. The protocol translation, OAuth, routing and executor work all comes from that project.
+
+This fork adds:
+
+- the Windows app and daemon
+- the T3 Code profile and its compatibility fixes
+- the quota dashboard
+- the test suites
+
+mProx no longer tracks or merges the original repository, but its full commit history is kept for attribution. For CLIProxyAPI's own features, providers and documentation, see the original project.
 
 The Go module path is still `github.com/router-for-me/CLIProxyAPI/v8` to keep the fork's diff small. It is only an import path and is never downloaded.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The original CLIProxyAPI copyright notice is retained.
+MIT. See [LICENSE](LICENSE). The original CLIProxyAPI copyright notices are retained.
