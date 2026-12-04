@@ -11,7 +11,16 @@ permissions:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    name: windows-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,10 +34,11 @@ jobs:
         with:
           dotnet-version: '9.0.x'
       - name: Test proxy core
+        if: matrix.arch == 'x64'
         run: go test ./cmd/mprox-core/... ./sdk/api/handlers/openai -count=1
       - name: Build Windows package
         shell: pwsh
-        run: ./windows/build.ps1 -Version "0.0.0-ci.${{ github.run_number }}"
+        run: ./windows/build.ps1 -Arch ${{ matrix.arch }} -Version "0.0.0-ci.${{ github.run_number }}"
       - name: Process smoke tests
         shell: pwsh
         run: dotnet run --project windows/mProx.SmokeTests -c Release -- dist/windows/mProx.exe dist/windows/mprox-core.exe
@@ -38,13 +48,14 @@ jobs:
       - name: Upload package
         uses: actions/upload-artifact@v4
         with:
-          name: mProx-windows-x64-ci-${{ github.run_number }}
-          path: dist/mProx-windows-x64.zip
+          name: mProx-windows-${{ matrix.arch }}-ci-${{ github.run_number }}
+          path: dist/mProx-windows-${{ matrix.arch }}.zip
           retention-days: 14
       - name: Upload UI captures
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ui-evidence-${{ github.run_number }}
+          name: ui-evidence-${{ matrix.arch }}-${{ github.run_number }}
           path: dist/ui-evidence
+          if-no-files-found: ignore
           retention-days: 7
