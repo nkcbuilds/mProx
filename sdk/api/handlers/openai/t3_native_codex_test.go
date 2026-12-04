@@ -127,10 +127,10 @@ func TestT3NativeCodexToolForkResumeAcrossAccounts(t *testing.T) {
 	downstream := httptest.NewServer(router)
 	defer downstream.Close()
 	home := t.TempDir()
-	provider := fmt.Sprintf(`{name="T3 Proxy test",base_url=%q,wire_api="responses",requires_openai_auth=false,supports_websockets=true,http_headers={"X-Api-Key"="native-test-client"}}`, downstream.URL+"/v1")
+	provider := fmt.Sprintf(`{name="mProx test",base_url=%q,wire_api="responses",requires_openai_auth=false,supports_websockets=true,http_headers={"X-Api-Key"="native-test-client"}}`, downstream.URL+"/v1")
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, binary, "app-server", "-c", `model_provider="t3proxy_test"`, "-c", "model_providers.t3proxy_test="+provider, "-c", `model="gpt-6.1-sol"`, "-c", `features.plugins=false`)
+	command := exec.CommandContext(ctx, binary, "app-server", "-c", `model_provider="mprox_test"`, "-c", "model_providers.mprox_test="+provider, "-c", `model="gpt-6.1-sol"`, "-c", `features.plugins=false`)
 	command.Env = append(os.Environ(), "CODEX_HOME="+home)
 	stdin, err := command.StdinPipe()
 	if err != nil {

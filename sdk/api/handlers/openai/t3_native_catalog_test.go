@@ -32,8 +32,8 @@ func TestT3NativeProxyModelDiscovery(t *testing.T) {
 	})
 	server := httptest.NewServer(router)
 	defer server.Close()
-	client := startT3NativeClient(t, t.TempDir(), `model_provider="t3proxy"`, `features.api_key_model_discovery=true`,
-		fmt.Sprintf(`model_providers.t3proxy={name="T3 Proxy",base_url=%q,model_catalog_url=%q,wire_api="responses",requires_openai_auth=false,supports_websockets=true,experimental_bearer_token="catalog-test-client"}`, server.URL+"/v1", server.URL+"/v1/models"))
+	client := startT3NativeClient(t, t.TempDir(), `model_provider="mprox"`, `features.api_key_model_discovery=true`,
+		fmt.Sprintf(`model_providers.mprox={name="mProx",base_url=%q,model_catalog_url=%q,wire_api="responses",requires_openai_auth=false,supports_websockets=true,experimental_bearer_token="catalog-test-client"}`, server.URL+"/v1", server.URL+"/v1/models"))
 	response := client.rpc(t, "model/list", map[string]any{})
 	for _, entry := range ojson.GetBytes(response, "data").Array() {
 		if entry.Get("model").String() == model {

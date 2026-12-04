@@ -1,6 +1,6 @@
 # Initial Windows build validation
 
-Tested on this Windows laptop on 2026-12-04, against the source and runtime versions in `upstream.json`. This is an initial development build. Full T3 feature certification remains pending.
+Tested on this Windows laptop on 2026-12-04, against the source and runtime versions in `versions.json`. This is an initial development build. Full T3 feature certification remains pending.
 
 A follow-up [code compatibility audit](CODE-COMPATIBILITY.md) reproduced and fixed missing proxy model discovery, exercised native model switches and concurrent forks, tested concurrent child-session affinity, and ran the installed Claude Code CLI through Codex translation and simulated quota failover. It also separates T3's control-plane behavior from model proxy behavior and records remaining live coverage.
 
@@ -36,3 +36,13 @@ Automated evidence is recorded separately from live certification in `compatibil
 ## Required live phase
 
 Connect the five accounts in the native manager, add a manually configured Codex provider using the generated launch arguments, connect the local usage hub, and exercise every row of `compatibility.csv` while repeatedly forcing account exhaustion, reconnects, cancellation, and application restarts. Preserve and investigate each failing reproduction before certifying that row. Use T3's own separate background service if agent work must continue after closing T3.
+
+## mProx rename and standalone repository (2026-12-04)
+
+The app was renamed from T3 Proxy to mProx (`mProx.exe`, `mprox-core.exe`, data in `%LOCALAPPDATA%\mProx`, Codex provider ID `mprox`) with a new pixel-art moon icon. The core now uses only its build-time model catalogs and no longer polls the original project's catalog servers. Upstream-only CI, release, Docker Compose, sponsor and translation files were removed, as was the `upstream` git remote.
+
+- Go: `go vet` and `go test ./cmd/mprox-core/...` passed; `./cmd/server` still compiles.
+- Windows: `windows/build.ps1` produced `dist/mProx-windows-x64.zip`.
+- Process smoke test: 23 of 23 checks passed against the packaged build, including the `mprox` provider ID in generated launch arguments.
+- UI test: 31 of 31 checks passed, including a new check that the mProx brand and pixel logo render.
+- Native Codex fixtures (installed `codex.exe` app-server against a simulated backend): model discovery, tool/fork/resume across accounts, and model switch with concurrent forks all passed with the `mprox` provider ID.

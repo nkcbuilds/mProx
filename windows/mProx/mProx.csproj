@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>mprox.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="mProx.SmokeTests" />
+    <InternalsVisibleTo Include="mProx.UiTests" />
+    <EmbeddedResource Include="../profile.yaml" LogicalName="profile.yaml" />
+    <EmbeddedResource Include="../compatibility.csv" LogicalName="compatibility.csv" />
+    <EmbeddedResource Include="mprox.ico" LogicalName="mprox.ico" />
+    <EmbeddedResource Include="mprox.png" LogicalName="mprox.png" />
+  </ItemGroup>
+</Project>

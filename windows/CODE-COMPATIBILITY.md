@@ -6,9 +6,9 @@ The final regression run passed all twelve relevant Go package suites with the n
 
 ## Confirmed defect and fix
 
-**High: proxy model discovery was missing from generated Codex configuration.** The original launch arguments in `windows/T3Proxy/Program.cs` routed inference to the proxy but did not configure a model catalog or a provider credential recognized by Codex's model-discovery gate. A native app-server probe returned no proxy-only model and made **zero** requests to the proxy catalog. This could leave T3's model picker and agent model metadata using bundled information instead of the actual pool's models.
+**High: proxy model discovery was missing from generated Codex configuration.** The original launch arguments in `windows/mProx/Program.cs` routed inference to the proxy but did not configure a model catalog or a provider credential recognized by Codex's model-discovery gate. A native app-server probe returned no proxy-only model and made **zero** requests to the proxy catalog. This could leave T3's model picker and agent model metadata using bundled information instead of the actual pool's models.
 
-The generated configuration now sets `features.api_key_model_discovery=true`, the explicit local `/v1/models` catalog URL, and the local client key as `experimental_bearer_token`. It retains the stable `t3proxy` provider ID and separate management key. Native Codex now makes an authenticated catalog request and includes the proxy-only model in `model/list`.
+The generated configuration now sets `features.api_key_model_discovery=true`, the explicit local `/v1/models` catalog URL, and the local client key as `experimental_bearer_token`. It uses the stable `mprox` provider ID and separate management key. Native Codex now makes an authenticated catalog request and includes the proxy-only model in `model/list`.
 
 The [native discovery regression](../sdk/api/handlers/openai/t3_native_catalog_test.go) passes. The Windows smoke test also checks the actual generated launch arguments, so changing only the fixture cannot conceal a regression in the manager. Codex's upstream [model-manager discovery gate](https://github.com/openai/codex/blob/main/codex-rs/models-manager/src/manager.rs) explains why an inference-only header did not establish discovery eligibility.
 
@@ -85,5 +85,5 @@ go test ./sdk/api/handlers/openai ./sdk/api/handlers/claude -run TestT3Native -c
 go test ./sdk/cliproxy/auth -run TestT3ConcurrentSubagentIdentityAndAffinity -count=10
 go test ./internal/client/codex/optimize-multi-agent-v2 ./internal/translator/codex/claude ./internal/translator/claude/openai/responses ./test -run 'Test.*(ParallelFunction|MultiAgent|AgentMessage|ToolSearch|FunctionCall)' -count=1
 ./windows/build.ps1
-dotnet run --project windows/T3Proxy.SmokeTests -c Release -- dist/windows/T3Proxy.exe dist/windows/t3proxy-core.exe
+dotnet run --project windows/mProx.SmokeTests -c Release -- dist/windows/mProx.exe dist/windows/mprox-core.exe
 ```

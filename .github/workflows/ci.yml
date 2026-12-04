@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Build proxy core
+        run: go build -trimpath -o mprox-core.exe ./cmd/mprox-core
+      - name: Test proxy core
+        run: go test ./cmd/mprox-core/...
+      - name: Build desktop app
+        run: dotnet build windows/mProx/mProx.csproj -c Release --nologo
