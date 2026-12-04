@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,9 +24,27 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '9.0.x'
-      - name: Build proxy core
-        run: go build -trimpath -o mprox-core.exe ./cmd/mprox-core
       - name: Test proxy core
-        run: go test ./cmd/mprox-core/...
-      - name: Build desktop app
-        run: dotnet build windows/mProx/mProx.csproj -c Release --nologo
+        run: go test ./cmd/mprox-core/... ./sdk/api/handlers/openai -count=1
+      - name: Build Windows package
+        shell: pwsh
+        run: ./windows/build.ps1 -Version "0.0.0-ci.${{ github.run_number }}"
+      - name: Process smoke tests
+        shell: pwsh
+        run: dotnet run --project windows/mProx.SmokeTests -c Release -- dist/windows/mProx.exe dist/windows/mprox-core.exe
+      - name: UI and quota tests
+        shell: pwsh
+        run: dotnet run --project windows/mProx.UiTests -c Release -- dist/ui-evidence
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: mProx-windows-x64-ci-${{ github.run_number }}
+          path: dist/mProx-windows-x64.zip
+          retention-days: 14
+      - name: Upload UI captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-evidence-${{ github.run_number }}
+          path: dist/ui-evidence
+          retention-days: 7
