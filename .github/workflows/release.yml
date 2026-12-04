@@ -1,0 +1,63 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and publish, for example v0.1.0
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Build Windows package
+        shell: pwsh
+        run: ./windows/build.ps1 -Version $env:TAG.TrimStart('v')
+      - name: Process smoke tests
+        shell: pwsh
+        run: dotnet run --project windows/mProx.SmokeTests -c Release -- dist/windows/mProx.exe dist/windows/mprox-core.exe
+      - name: UI and quota tests
+        shell: pwsh
+        run: dotnet run --project windows/mProx.UiTests -c Release -- dist/ui-evidence
+      - name: Publish GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Copy-Item dist/windows/SHA256SUMS.txt dist/SHA256SUMS.txt
+          $zipHash = (Get-FileHash -Algorithm SHA256 dist/mProx-windows-x64.zip).Hash.ToLowerInvariant()
+          Add-Content dist/SHA256SUMS.txt "$zipHash  mProx-windows-x64.zip"
+          $notes = @"
+          Portable, self-contained Windows x64 build. No installer and no .NET install needed.
+
+          1. Download **mProx-windows-x64.zip** and extract it anywhere.
+          2. Keep ``mProx.exe`` and ``mprox-core.exe`` together and open **mProx.exe**.
+          3. Click **Start proxy**, then add your ChatGPT accounts under **Accounts**.
+
+          Windows SmartScreen may warn because the executables are not code-signed. Choose **More info -> Run anyway** if you trust this build. ``SHA256SUMS.txt`` lists the file hashes, and ``BUILD.json`` in the ZIP records the exact source commit.
+
+          See the [README](https://github.com/${{ github.repository }}#readme) for setup and how account switching works.
+          "@
+          $notes | Set-Content -Encoding utf8 dist/notes.md
+          gh release create $env:TAG dist/mProx-windows-x64.zip dist/SHA256SUMS.txt --title "mProx $env:TAG" --notes-file dist/notes.md --prerelease

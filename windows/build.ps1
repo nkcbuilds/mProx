@@ -1,11 +1,11 @@
-param([string]$Go = 'go')
+param([string]$Go = 'go', [string]$Version = '0.0.0-dev')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 Push-Location $repo
 try {
-    dotnet publish windows/mProx/mProx.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist/windows --nologo
+    dotnet publish windows/mProx/mProx.csproj -c Release -p:Version=$Version -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist/windows --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Desktop publish failed' }
-    & $Go build -trimpath -o dist/windows/mprox-core.exe ./cmd/mprox-core
+    & $Go build -trimpath -ldflags "-X main.version=$Version" -o dist/windows/mprox-core.exe ./cmd/mprox-core
     if ($LASTEXITCODE -ne 0) { throw 'Core build failed' }
     Copy-Item -LiteralPath LICENSE -Destination dist/windows/LICENSE
     Copy-Item -LiteralPath windows/compatibility.csv -Destination dist/windows/compatibility.csv
@@ -17,6 +17,7 @@ try {
     $hashes = $binaries | ForEach-Object { (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path 'dist/windows' $_)).Hash.ToLowerInvariant() + '  ' + $_ }
     [System.IO.File]::WriteAllText((Join-Path $repo 'dist/windows/SHA256SUMS.txt'), ($hashes -join "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
     $provenance = [ordered]@{
+        version = $Version
         sourceCommit = (git rev-parse HEAD).Trim()
         sourceDirty = [bool](git status --porcelain --untracked-files=normal)
         builtAt = [DateTimeOffset]::UtcNow.ToString('O')

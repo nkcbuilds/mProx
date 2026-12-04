@@ -24,6 +24,9 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy"
 )
 
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
 func main() { os.Exit(run()) }
 
 func run() int {
@@ -31,7 +34,7 @@ func run() int {
 	supervised := flag.Bool("supervised", false, "Stop on supervisor stdin EOF or a stop command")
 	flag.Parse()
 	logging.SetupBaseLogger()
-	buildinfo.Version = "mprox-dev"
+	buildinfo.Version = "mprox-" + version
 	registry.SetLocalModelCatalogs(true)
 	if *path == "" {
 		fmt.Fprintln(os.Stderr, "--config is required")
