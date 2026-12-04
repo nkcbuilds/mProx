@@ -1,3 +1,15 @@
+# T3 Proxy for Windows
+
+This public fork adds a native Windows manager, an independent background daemon, and Codex/T3 compatibility fixtures to [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI).
+
+- [Windows setup and build instructions](windows/README.md)
+- [Validation results and remaining coverage](windows/VALIDATION.md)
+- [T3 feature compatibility checklist](windows/compatibility.csv)
+
+This is a development build. Complete live T3 feature certification is still pending. It is an independent project, not an official T3 Code or OpenAI product.
+
+## Upstream CLIProxyAPI documentation
+
 # CLI Proxy API
 
 English | [中文](README_CN.md) | [日本語](README_JA.md)
