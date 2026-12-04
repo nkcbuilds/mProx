@@ -6,10 +6,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>t3proxy.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="T3Proxy.SmokeTests" />
+    <InternalsVisibleTo Include="T3Proxy.UiTests" />
     <EmbeddedResource Include="../profile.t3.yaml" LogicalName="profile.t3.yaml" />
     <EmbeddedResource Include="../compatibility.csv" LogicalName="compatibility.csv" />
+    <EmbeddedResource Include="t3proxy.ico" LogicalName="t3proxy.ico" />
   </ItemGroup>
 </Project>

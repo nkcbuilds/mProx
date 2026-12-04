@@ -4,6 +4,19 @@ Tested on this Windows laptop on 2026-12-04, against the source and runtime vers
 
 A follow-up [code compatibility audit](CODE-COMPATIBILITY.md) reproduced and fixed missing proxy model discovery, exercised native model switches and concurrent forks, tested concurrent child-session affinity, and ran the installed Claude Code CLI through Codex translation and simulated quota failover. It also separates T3's control-plane behavior from model proxy behavior and records remaining live coverage.
 
+## Desktop dashboard update
+
+The redesigned native Windows UI was built and checked on 2026-12-04. It follows the supplied dark dashboard reference while retaining the independent supervisor and existing proxy profile. The upstream inference, translator and orchestration code was not changed by this UI update.
+
+- Self-contained Windows x64 publish and both the custom core and standard upstream server compile passed.
+- 30 UI/data checks passed: five-account arithmetic; disabled and missing accounts; stale readings and passed resets; burn and drain calculations; reset and collection gaps; first-render provider filters; actual management-API quota collection against a local fixture server; private history persistence; corrupt JSON and invalid journal schema recovery; email visibility; all seven pages; chart controls; and empty states.
+- 23 Windows process checks passed, including the existing authentication, startup, OAuth URL/cancellation and lifecycle coverage, plus daemon-owned quota journaling and refresh after the desktop window exits.
+- Native windows were captured and visually inspected at 1440 and 1130 client widths. Populated captures use synthetic `.invalid` accounts and local test data; they are not evidence of the owner's live quotas. Empty production states contain no generated usage data. Per-monitor transitions, accessibility screen readers and Windows sign-in startup remain live checks.
+
+The collector queries only the Codex usage endpoint via the local management API. It records hashed identities, with 30-day / 100,000-sample retention. Forecasts require complete observations from every enabled account, readings younger than 15 minutes, future reported resets, and enough recent burn history. Other providers' desktop authorization and quota collection are not implemented. No real account login or paid inference was used for this update. The live T3 certification statuses remain pending.
+
+Reproduce the current checks using the build and test commands in `README.md`. Local capture and check outputs are under `dist/ui-evidence` and are excluded from Git.
+
 ## Passed
 
 - Seven complete Go package suites: the desktop core, Responses handlers, authentication manager, session extraction, runtime executors, executor helpers, and SDK service. These include the upstream continuation, interruption, steering, quota, and subagent-affinity regression tests.
