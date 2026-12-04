@@ -1,0 +1,2 @@
+# Golden request fixtures preserve raw JSON whitespace inside decoded output strings.
+/internal/translator/claude/openai/responses/testdata/tool_search_disabled/*.json text eol=lf
