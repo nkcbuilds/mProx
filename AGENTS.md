@@ -1,9 +1,11 @@
 # AGENTS.md
 
-Go 1.26+ proxy server providing OpenAI/Gemini/Claude/Codex compatible APIs with OAuth and round-robin load balancing.
+mProx: a Windows desktop proxy for pooled Codex accounts, built on a fork of CLIProxyAPI (a Go 1.26+ proxy server providing OpenAI/Gemini/Claude/Codex compatible APIs with OAuth and round-robin load balancing).
 
 ## Repository
-- GitHub: https://github.com/router-for-me/CLIProxyAPI
+- GitHub: https://github.com/nkcbuilds/mProx (standalone; forked from https://github.com/router-for-me/CLIProxyAPI, no upstream remote is tracked)
+- Desktop app: `windows/mProx` (C# / WinForms), tests in `windows/mProx.SmokeTests` and `windows/mProx.UiTests`, core entrypoint `cmd/mprox-core`
+- The Go module path stays `github.com/router-for-me/CLIProxyAPI/v8`; it is an import path only and is never fetched
 
 ## Commands
 ```bash
@@ -60,5 +62,4 @@ go build -o test-output ./cmd/server && rm test-output # Verify compile (REQUIRE
 - Avoid panics in HTTP handlers; prefer logged errors and meaningful HTTP status codes
 - Timeouts are allowed only during credential acquisition; after an upstream connection is established, do not set timeouts for any subsequent network behavior. Intentional exceptions that must remain allowed are the Codex websocket liveness deadlines in `internal/runtime/executor/codex_websockets_executor.go`, the wsrelay session deadlines in `internal/wsrelay/session.go`, the management APICall timeout in `internal/api/handlers/management/api_tools.go`, and the `cmd/fetch_antigravity_models` utility timeouts
 - Avoid wall-clock `time.Sleep` in TTL, expiration, ordering, or cache-eviction unit tests due to platform timer granularity (e.g. Windows default timer resolution of ~15.6ms) and CI jitter under load; prefer controllable clocks (`nowFunc` / mock clock), explicit timestamp manipulation, or deterministic synchronization primitives.
-- Note: if modifying features that involve CLIProxyAPIHome, check if corresponding updates are needed in the CLIProxyAPIHome repository.
 - Endpoints under the `/v0/management` base URL are deprecated and no longer maintained. For any feature changes, do not modify endpoints under `/v0/management` unless necessary to fix compilation errors.
