@@ -38,3 +38,19 @@ go test ./sdk/api/handlers/openai -run TestT3NativeCodex -count=1 -v
 ```
 
 The output is `dist/windows`. It is a portable, self-contained Windows x64 build. The manager supports `--start`, `--stop`, `--status`, and `--daemon`; `--data <directory>` selects an isolated configuration. A supervisor owns its core's stdin and cancels the SDK on `stop` or EOF, allowing request draining before a bounded forced shutdown. No model-request timeout is added.
+
+## Maintain the fork
+
+The public repository is [nkcbuilds/CLIProxyAPI-T3](https://github.com/nkcbuilds/CLIProxyAPI-T3), a GitHub fork of [router-for-me/CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI). The local checkout is `X:\PROJECTS\CLIProxyAPI-T3`. `origin` points to this fork; `upstream` points to the original project. The fork's custom changes live on `main`, with the complete upstream history retained.
+
+To bring in upstream changes without replacing the fork's work:
+
+```powershell
+git switch main
+git fetch upstream
+git merge upstream/main
+# Resolve any conflicts, then run the build and compatibility tests above.
+git push origin main
+```
+
+Review upstream changes before publishing them. Merging does not certify new upstream behavior against every T3 feature; keep `compatibility.csv` and the validation evidence current as testing progresses.
