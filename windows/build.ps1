@@ -13,7 +13,7 @@ try {
     if (Test-Path $out) { Remove-Item -Recurse -Force $out }
     dotnet publish windows/mProx/mProx.csproj -c Release -p:Version=$Version -r "win-$Arch" --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o $out --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Desktop publish failed' }
-    $env:GOOS = 'windows'; $env:GOARCH = $Arch; $env:CGO_ENABLED = '0'
+    $env:GOOS = 'windows'; $env:GOARCH = @{ x64 = 'amd64'; arm64 = 'arm64' }[$Arch]; $env:CGO_ENABLED = '0'
     try { & $Go build -trimpath -ldflags "-X main.version=$Version" -o "$out/mprox-core.exe" ./cmd/mprox-core }
     finally { Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED -ErrorAction SilentlyContinue }
     if ($LASTEXITCODE -ne 0) { throw 'Core build failed' }
