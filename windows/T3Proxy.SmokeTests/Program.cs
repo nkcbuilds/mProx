@@ -92,6 +92,21 @@ try
     var state = await Ready();
     var coreProcess = Process.GetProcessById(state.GetProperty("CorePid").GetInt32());
     Check(!daemon.HasExited && !coreProcess.HasExited, "independent daemon and core become ready");
+    var journalPath = Path.Combine(root, "quota-history.json");
+    async Task<T3Proxy.QuotaJournal> WaitJournal(DateTimeOffset previous = default)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            var saved = T3Proxy.QuotaJournal.Load(new T3Proxy.Store(root));
+            if (saved.UpdatedAt > previous) return saved;
+            await Task.Delay(100);
+        }
+        throw new Exception("Background quota journal did not update");
+    }
+    var quotaJournal = await WaitJournal();
+    Check(quotaJournal.Accounts.Count == 0 && quotaJournal.Samples.Count == 0 && File.Exists(journalPath),
+        "daemon records empty quota state without inventing accounts");
     using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(4) };
     var address = $"http://127.0.0.1:{port}";
     Check((await http.GetAsync(address + "/v1/models")).StatusCode == HttpStatusCode.Unauthorized,
@@ -119,6 +134,10 @@ try
     var ui = Start("--capture", capture);
     Check(await Exited(ui) && ui.ExitCode == 0 && File.Exists(capture) && !coreProcess.HasExited,
         "native manager renders and exits while proxy remains alive");
+    await Control("refresh-quotas");
+    var refreshedJournal = await WaitJournal(quotaJournal.UpdatedAt);
+    Check(refreshedJournal.UpdatedAt > quotaJournal.UpdatedAt && !coreProcess.HasExited,
+        "quota refresh and history continue after the desktop window closes");
     // This PID came from our private daemon, started above with the explicit test data directory.
     coreProcess.Kill(); await coreProcess.WaitForExitAsync();
     state = await Ready(coreProcess.Id);

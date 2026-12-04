@@ -38,7 +38,7 @@ internal static class Program
             ApplicationConfiguration.Initialize();
             if (Value(args, "--capture") is { } capture)
             {
-                using var form = new MainForm(store);
+                using var form = new MainForm(store, captureMode: true);
                 form.StartPosition = FormStartPosition.Manual;
                 form.Location = new Point(-32000, -32000);
                 form.ShowInTaskbar = false;
@@ -215,10 +215,12 @@ internal static class Supervisor
     static async Task<int> RunOwned(Store store, string? coreOverride)
     {
         using var stop = new CancellationTokenSource();
+        using var collector = new QuotaCollector(store);
         var state = new DaemonState("Starting", null, 0);
-        var control = Control(store, () => state, stop);
+        var control = Control(store, () => state, stop, collector);
+        var collecting = collector.Run(stop.Token);
         var core = Path.GetFullPath(coreOverride ?? Path.Combine(AppContext.BaseDirectory, "t3proxy-core.exe"));
-        if (!File.Exists(core)) { Log(store, "Core executable missing."); stop.Cancel(); await control; return 1; }
+        if (!File.Exists(core)) { Log(store, "Core executable missing."); stop.Cancel(); await Task.WhenAll(control, collecting); return 1; }
         var restarts = 0;
         while (!stop.IsCancellationRequested)
         {
@@ -238,7 +240,7 @@ internal static class Supervisor
                 using var api = new Api(store);
                 while (!exit.IsCompleted && !stop.IsCancellationRequested)
                 {
-                    try { using var ping = await api.Get("/credentials"); state = new("Ready", process.Id, restarts); }
+                    try { using var ping = await api.Get("/credentials"); if (state.Phase != "Ready") collector.RequestRefresh(); state = new("Ready", process.Id, restarts); }
                     catch (Exception) { state = new("Starting", process.Id, restarts); }
                     try { await Task.Delay(1500, stop.Token); } catch (OperationCanceledException) { }
                 }
@@ -270,11 +272,11 @@ internal static class Supervisor
                 catch (OperationCanceledException) { }
             }
         }
-        stop.Cancel(); await control;
+        stop.Cancel(); await Task.WhenAll(control, collecting);
         return 0;
     }
 
-    static async Task Control(Store store, Func<DaemonState> state, CancellationTokenSource stop)
+    static async Task Control(Store store, Func<DaemonState> state, CancellationTokenSource stop, QuotaCollector collector)
     {
         while (!stop.IsCancellationRequested)
         {
@@ -288,6 +290,7 @@ internal static class Supervisor
                 using var reader = new StreamReader(pipe, leaveOpen: true);
                 using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
                 var command = await reader.ReadLineAsync(requestTimeout.Token);
+                if (command == "refresh-quotas") collector.RequestRefresh();
                 await writer.WriteLineAsync(JsonSerializer.Serialize(state()));
                 if (command == "stop") stop.Cancel();
             }

@@ -13,5 +13,18 @@ try {
     Copy-Item -LiteralPath windows/README.md -Destination dist/windows/README.md
     Copy-Item -LiteralPath windows/VALIDATION.md -Destination dist/windows/VALIDATION.md
     Copy-Item -LiteralPath windows/CODE-COMPATIBILITY.md -Destination dist/windows/CODE-COMPATIBILITY.md
-    Get-FileHash -Algorithm SHA256 -LiteralPath dist/windows/T3Proxy.exe,dist/windows/t3proxy-core.exe
+    $binaries = @('T3Proxy.exe', 't3proxy-core.exe')
+    $hashes = $binaries | ForEach-Object { (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path 'dist/windows' $_)).Hash.ToLowerInvariant() + '  ' + $_ }
+    [System.IO.File]::WriteAllText((Join-Path $repo 'dist/windows/SHA256SUMS.txt'), ($hashes -join "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
+    $provenance = [ordered]@{
+        sourceCommit = (git rev-parse HEAD).Trim()
+        sourceDirty = [bool](git status --porcelain --untracked-files=normal)
+        builtAt = [DateTimeOffset]::UtcNow.ToString('O')
+        runtime = 'win-x64; self-contained .NET 9'
+    } | ConvertTo-Json
+    [System.IO.File]::WriteAllText((Join-Path $repo 'dist/windows/BUILD.json'), $provenance, [System.Text.UTF8Encoding]::new($false))
+    $package = @('T3Proxy.exe', 't3proxy-core.exe', 'LICENSE', 'compatibility.csv', 'upstream.json', 'README.md', 'VALIDATION.md', 'CODE-COMPATIBILITY.md', 'SHA256SUMS.txt', 'BUILD.json')
+    $packagePaths = $package | ForEach-Object { Join-Path $repo ('dist/windows/' + $_) }
+    Compress-Archive -LiteralPath $packagePaths -DestinationPath (Join-Path $repo 'dist/T3Proxy-windows-x64.zip') -Force
+    Get-FileHash -Algorithm SHA256 -LiteralPath dist/windows/T3Proxy.exe,dist/windows/t3proxy-core.exe,dist/T3Proxy-windows-x64.zip
 } finally { Pop-Location }
