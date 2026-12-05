@@ -32,7 +32,7 @@ Extract the ZIP and open **mProx.exe**, keeping **mprox-core.exe** beside it. Bo
 <sub>The quota dashboard, shown with synthetic test data for five accounts.</sub>
 
 > [!NOTE]
-> mProx is an independent project. It is not affiliated with or endorsed by T3 Code, OpenAI or the CLIProxyAPI maintainers. It is a development build: the automated protocol and Windows checks pass, but every T3 Code feature has not yet been certified live with real accounts. See [validation results](windows/VALIDATION.md).
+> mProx is an independent project. It is not affiliated with or endorsed by T3 Code, OpenAI, Anthropic or the CLIProxyAPI maintainers. It is a development build: the automated protocol and Windows checks pass, but every T3 Code feature has not yet been certified live with real accounts. See [validation results](windows/VALIDATION.md).
 
 ## Why mProx exists
 
@@ -107,7 +107,7 @@ Claude quota collection reads the provider's OAuth usage endpoint without infere
 **Three pieces**
 
 - **`mprox-core.exe`** is the proxy. It is CLIProxyAPI's engine running a T3-focused profile. It translates and forwards requests, holds your account tokens, and decides which account serves each request.
-- **The daemon** is `mProx.exe --daemon`. It owns the core: it starts it, restarts it if it crashes, and stops it gracefully, letting in-flight requests finish first. Every five minutes it reads each account's usage from OpenAI's usage endpoint and saves the readings to a local history. This doesn't spend any of your quota.
+- **The daemon** is `mProx.exe --daemon`. It owns the core: it starts it, restarts it if it crashes, and stops it gracefully, letting in-flight requests finish first. Every five minutes it reads each unique account's usage from its provider's usage endpoint and saves the readings to local history. This doesn't make inference calls or spend model quota.
 - **The desktop window** is just a viewer and controller. It talks to the daemon over a named pipe that only your Windows user can open, and to the core through a separate management key. Closing it changes nothing.
 
 **Data and security**
@@ -122,8 +122,8 @@ Account switching is automatic and works per conversation:
 
 1. **New conversations are spread out.** Each new conversation goes to the next healthy account in turn (round-robin), so load is shared across the pool.
 2. **A conversation then stays on its account.** For up to 7 days, every request in that conversation uses the same account. Subagents and forks inherit their parent's account. This is what keeps T3 Code's task IDs, forks and handoffs working.
-3. **Switching starts when an account runs out.** mProx switches when OpenAI reports the account's limit is used up (a usage-limit error), or when its sign-in fails or expires. It does not switch early at a fixed percentage such as 90%. Each account is used up to its real limit.
-4. **The empty account rests until its reset.** It goes into cooldown until the reset time OpenAI reports, and new work skips it. The cooldown survives restarts. Once the reset passes, the account rejoins the pool automatically.
+3. **Switching starts when an account runs out.** mProx switches when the provider reports the account's limit is used up (a usage-limit error), or when its sign-in fails or expires. It does not switch early at a fixed percentage such as 90%. Each account is used up to its real limit.
+4. **The empty account rests until its reset.** It goes into cooldown until the reset time the provider reports, and new work skips it. The cooldown survives restarts. Once the reset passes, the account rejoins the pool automatically.
 5. **The conversation moves and continues.** Its binding moves to an account that still has quota. One request tries up to five accounts before giving up.
 6. **Brief hiccups don't move anything.** Timeouts, server errors and dropped streams are retried for that request, but the conversation stays bound to its original account.
 7. **Nothing is ever done twice.** A request is only retried on another account if no output has reached T3 Code yet. Once a tool call or reply has started streaming, mProx won't silently replay it elsewhere, because that could run the same action twice.
@@ -163,8 +163,8 @@ More detail:
 
 ## Limitations
 
-- Windows x64 only.
-- Quota tracking and desktop sign-in support Codex / ChatGPT accounts only. Other providers configured in the core appear in Accounts but have no quota charts.
+- Portable Windows x64 and ARM64 builds are available; other desktop operating systems are not packaged.
+- Quota tracking and desktop sign-in support ChatGPT / Codex and Claude accounts. Other providers configured in the core appear in Accounts but have no quota charts. Claude model-specific limits and extra usage billing are outside the general session and weekly charts.
 - Model lists are fixed at build time. Rebuild to pick up newly released models.
 - Forecasts are estimates based on recent usage, not guarantees. Pooled percentages don't add up to a single larger quota.
 - Live certification of every T3 Code feature with real accounts is still in progress.
