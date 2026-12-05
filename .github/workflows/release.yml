@@ -92,10 +92,13 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+          if is_draft=$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq .isDraft 2>/dev/null); then
             # A retry publishes the original release bytes, without replacing existing assets.
             gh release download "$TAG" --repo "$REPO" --pattern 'mProx-windows-*.zip' --pattern SHA256SUMS.txt --clobber
             sha256sum -c SHA256SUMS.txt
+            if [[ "$is_draft" == true ]]; then
+              gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease
+            fi
             exit 0
           fi
           sha256sum mProx-windows-*.zip > SHA256SUMS.txt

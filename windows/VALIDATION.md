@@ -6,7 +6,7 @@ The desktop now supports adding and reauthorizing Claude accounts through the ma
 
 The UI now wraps toolbar and account controls at narrow widths, sizes explanatory cards to their text, fits the initial window to the working area, retains scroll position and keyboard focus across chart changes, and reapplies native dark styling to recreated controls. Background reads no longer disable account actions; an explicit refresh queues behind an active read. History loading during refresh runs off the UI thread, and forecast scans are cached across repaints.
 
-- 96 desktop/data checks passed, including mixed-provider collection, invalid quota and OAuth data, automatic sign-in completion and cancellation, client-key-only connection copying, provider filtering, delayed local responses, aging forecast invalidation, and account identity retention when credential order changes.
+- 100 desktop/data checks passed, including mixed-provider collection, invalid quota and OAuth data, automatic sign-in completion and cancellation, client-key-only connection copying, provider filtering, delayed local responses, aging forecast invalidation, account identity retention, duplicate credential/history handling, and rendering after a lost refresh acknowledgement. The asynchronous refresh regression runs under the real WinForms message loop.
 - Native captures at 900, 1130, and 1440 client widths were visually inspected. The narrow-window runs also verify header separation, reachable account actions, wrapped quota controls, scrolling and keyboard focus.
 - 25 packaged Windows process checks passed, including Claude authorization URL generation, local callback startup and session cancellation, as well as daemon independence and crash recovery.
 - The standard Go server compiled. The desktop core and Claude handler Go test suites passed. The Windows x64 self-contained app and core were packaged together.
@@ -20,6 +20,8 @@ The complete `go test ./... -count=1` run passed 112 package suites and failed t
 The audit fixed account-to-forecast association when credential order changes, forecast expiration without new journal writes, timestamp overflow from invalid reset durations, and per-account lines crossing collection gaps. The existing daemon/process boundaries were rechecked against the built app.
 
 Publishing now tests the core, Claude/OpenAI handlers, desktop UI, and process lifecycle before releasing native x64 and ARM64 packages. The release workflow publishes the identical ZIP files and checksums to GHCR as an OCI artifact, checks registry digests against the release files, and associates the package with this repository. A retry reuses existing release assets. README download links point directly to the versioned Windows builds. Workflow syntax was checked with actionlint; the ORAS artifact format was exercised locally before registry publication.
+
+Release-retry probes also verify that a complete, checksum-verified draft is published, an already-published release stays unchanged, and a bad checksum prevents draft publication.
 
 Tested on this Windows laptop on 2026-12-04, against the source and runtime versions in `versions.json`. This is an initial development build. Full T3 feature certification remains pending.
 

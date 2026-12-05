@@ -449,8 +449,8 @@ internal sealed class MainForm : Form
             var changed = !updated.SequenceEqual(credentials) || nextJournal.UpdatedAt != journal.UpdatedAt;
             if (IsDisposed) return;
             credentials.Clear(); credentials.AddRange(updated); journal = nextJournal;
-            if (requestQuotas) { await Supervisor.Send(store, "refresh-quotas"); if (IsDisposed) return; note.Text = "Quota refresh requested. Results appear here when collection completes."; }
             if (changed) RenderPage();
+            if (requestQuotas) { await Supervisor.Send(store, "refresh-quotas"); if (IsDisposed) return; note.Text = "Quota refresh requested. Results appear here when collection completes."; }
             if (!requestQuotas && changed && journal.UpdatedAt != default)
                 note.Text = $"Quota observations updated {journal.UpdatedAt.ToLocalTime():h:mm tt}. Closing this window leaves collection running.";
         }
