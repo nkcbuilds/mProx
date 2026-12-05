@@ -86,7 +86,7 @@ internal sealed class QuotaCollector(Store store) : IDisposable
         var accounts = AccountInfo.ReadAll(credentials.RootElement);
         var readings = new List<QuotaReading>();
         // Timestamp the completed batch together so partial pools are never summed as full pools.
-        foreach (var account in accounts.Where(a => !a.Disabled && a.Provider is "codex" or "claude"))
+        foreach (var account in accounts.Where(a => !a.Disabled && a.Provider is "codex" or "claude").DistinctBy(a => a.Id))
         {
             stop.ThrowIfCancellationRequested();
             try
@@ -172,7 +172,7 @@ internal static class QuotaMath
     {
         var active = accounts.Where(a => !a.Disabled && a.Provider is "codex" or "claude").Select(a => a.Id).ToHashSet();
         var current = journal.Accounts.Where(a => active.Contains(a.Id)).SelectMany(a => a.Windows.Where(w => w.Kind == kind)
-            .Select(w => (a.Id, Window: w))).ToList();
+            .Select(w => (a.Id, Window: w))).GroupBy(a => a.Id).Select(g => g.Last()).ToList();
         var fresh = journal.UpdatedAt > now.AddMinutes(-15) && journal.UpdatedAt <= now.AddMinutes(1) &&
             current.Count == active.Count && active.Count > 0 && current.All(w => w.Window.ResetAt > now.ToUnixTimeSeconds());
         var batches = journal.Samples.Where(s => active.Contains(s.Id) && s.Kind == kind).GroupBy(s => s.At)
@@ -202,7 +202,7 @@ internal static class QuotaMath
 
     internal static double? Burn(IEnumerable<QuotaSample> source)
     {
-        var samples = source.OrderBy(s => s.At).ToArray();
+        var samples = source.GroupBy(s => s.At).Select(g => g.Last()).OrderBy(s => s.At).ToArray();
         double used = 0, hours = 0;
         for (var i = 1; i < samples.Length; i++)
         {

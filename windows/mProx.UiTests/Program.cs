@@ -42,6 +42,12 @@ internal static class Program
             var reordered = journal with { Accounts = journal.Accounts.Select((a, i) => i == 0 ? a with { Windows = [new("Session", 9, reset, 18000)] } : a).Reverse().ToList() };
             var reorderedPool = QuotaMath.Pool(reordered, accounts, "Session", now, 3);
             Check(reorderedPool.AccountWindows[accounts[0].Id].Window.Used == 9 && reorderedPool.Windows[0].Window.Used == 18, "per-account projections retain identity when credential ordering changes");
+            var duplicate = accounts[0] with { Name = "same-account-alias.json", Index = "alias" };
+            var duplicateJournal = journal with { Accounts = journal.Accounts.Append(journal.Accounts[0] with { Windows = [new("Session", 73, reset, 18000)] }).ToList() };
+            var duplicatePool = QuotaMath.Pool(duplicateJournal, accounts.Append(duplicate), "Session", now, 3);
+            Check(duplicatePool.Total == 5 && duplicatePool.Loaded == 5 && duplicatePool.Remaining == 355 && duplicatePool.AccountWindows[duplicate.Id].Window.Used == 73, "duplicate credentials share one account quota and cannot crash a fresh pool");
+            Check(QuotaMath.Pool(duplicateJournal, accounts.Append(duplicate), "Session", now.AddMinutes(16), 3).Loaded == 5, "persisted duplicate readings remain safe after becoming stale");
+            Check(QuotaMath.Burn([new(now.AddMinutes(-5), "x", "Session", 10, reset), new(now.AddMinutes(-5), "x", "Session", 20, reset), new(now, "x", "Session", 30, reset)]) == 120, "duplicate historical timestamps use the same last-reading policy as charts");
             using (var aging = new QuotaCard { Pool = pool, ObservedAt = now, Now = now })
             {
                 Check(aging.CanForecast, "fresh chart permits a forecast");
@@ -268,7 +274,8 @@ internal static class Program
                 var context = await listener.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(12));
                 Interlocked.Increment(ref requests);
                 if (i == 0) { entered.SetResult(); await release.Task.WaitAsync(TimeSpan.FromSeconds(12)); }
-                var bytes = Encoding.UTF8.GetBytes("{\"files\":[]}"); await context.Response.OutputStream.WriteAsync(bytes); context.Response.Close();
+                var bytes = Encoding.UTF8.GetBytes(i == 0 ? "{\"files\":[]}" : """{"files":[{"name":"new-claude.json","provider":"claude","auth_index":"new"}]}""");
+                await context.Response.OutputStream.WriteAsync(bytes); context.Response.Close();
             }
         });
         var daemon = Task.Run(async () => {
@@ -279,23 +286,37 @@ internal static class Program
                 await pipe.WaitForConnectionAsync().WaitAsync(TimeSpan.FromSeconds(12));
                 using var reader = new StreamReader(pipe, leaveOpen: true); using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
                 var command = await reader.ReadLineAsync();
-                if (command == "refresh-quotas") Interlocked.Increment(ref refreshes);
+                if (command == "refresh-quotas") { Interlocked.Increment(ref refreshes); continue; } // Simulate a lost acknowledgement.
                 await writer.WriteLineAsync(JsonSerializer.Serialize(new DaemonState("Ready", null, 0)));
             }
         });
         using var form = new MainForm(store, captureMode: true) { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-32000, -32000) };
-        form.Show();
-        var method = typeof(MainForm).GetMethod("RefreshData", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-        var background = (Task)method.Invoke(form, [false])!;
-        PumpUntil(() => entered.Task.IsCompleted);
-        Find(form, "Accounts").PerformClick(); Application.DoEvents();
-        Check(Find(form, "Add Claude account").Enabled && All(form).OfType<DataGridView>().Any(), "navigation and account actions stay responsive during a pending background refresh");
-        var refresh = Find(form, "Refresh"); refresh.PerformClick();
-        Check(!refresh.Enabled && requests == 1, "manual refresh waits for the in-flight background read");
-        release.SetResult();
-        PumpUntil(() => background.IsCompleted && refresh.Enabled && requests == 2);
-        Task.WhenAll(server, daemon, background).GetAwaiter().GetResult();
-        Check(refreshes == 1, "manual refresh is delivered after background collection rather than silently dropped");
+        Exception? failure = null;
+        form.Shown += async (_, _) => {
+            try
+            {
+                var method = typeof(MainForm).GetMethod("RefreshData", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+                var background = (Task)method.Invoke(form, [false])!;
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(12));
+                Find(form, "Accounts").PerformClick();
+                Check(Find(form, "Add Claude account").Enabled && All(form).OfType<DataGridView>().Any(), "navigation and account actions stay responsive during a pending background refresh");
+                var refresh = Find(form, "Refresh");
+                var refreshed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                refresh.EnabledChanged += (_, _) => { if (refresh.Enabled) refreshed.TrySetResult(); };
+                refresh.PerformClick();
+                Check(!refresh.Enabled && requests == 1, "manual refresh waits for the in-flight background read");
+                release.SetResult();
+                await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(12));
+                await Task.WhenAll(server, daemon, background);
+                Check(refreshes == 1, "manual refresh is delivered after background collection rather than silently dropped");
+                Check(All(form).OfType<DataGridView>().Single().Rows.Count == 1, "new account data renders even when the quota refresh acknowledgement fails");
+            }
+            catch (Exception error) { failure = error; }
+            finally { form.Close(); }
+        };
+        // Exercise real UI continuation scheduling instead of an off-screen DoEvents-only loop.
+        Application.Run(form);
+        if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
     static async Task CollectorFixture(string root, DateTimeOffset now)
     {
@@ -309,7 +330,7 @@ internal static class Program
                 var context = await listener.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(10));
                 string response;
                 if (context.Request.Url!.AbsolutePath.EndsWith("credentials"))
-                    response = """{"files":[{"name":"private-name.json","email":"private@example.invalid","provider":"codex","auth_index":"fake","id_token":{"chatgpt_account_id":"fake-id"}},{"name":"private-claude.json","email":"claude@example.invalid","provider":"claude","auth_index":"claude-fake"}]}""";
+                    response = """{"files":[{"name":"private-name.json","email":"private@example.invalid","provider":"codex","auth_index":"fake","id_token":{"chatgpt_account_id":"fake-id"}},{"name":"private-alias.json","email":"private@example.invalid","provider":"codex","auth_index":"fake-alias","id_token":{"chatgpt_account_id":"fake-id"}},{"name":"private-claude.json","email":"claude@example.invalid","provider":"claude","auth_index":"claude-fake"}]}""";
                 else
                 {
                     using var input = new StreamReader(context.Request.InputStream); using var data = JsonDocument.Parse(await input.ReadToEndAsync());
