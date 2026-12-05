@@ -126,6 +126,13 @@ try
         Check(waiting.RootElement.GetProperty("status").GetString() == "wait", "OAuth stays pending until account authorization completes");
         Check((await management.DeleteAsync(address + "/v8/management/oauth/session?state=" + Uri.EscapeDataString(stateId))).IsSuccessStatusCode,
             "native sign-in cancellation releases the pending OAuth session");
+        using var claude = JsonDocument.Parse(await management.GetStringAsync(address + "/v8/management/oauth/auth-url?provider=claude&is_webui=true"));
+        var claudeUrl = new Uri(claude.RootElement.GetProperty("url").GetString()!);
+        var claudeState = claude.RootElement.GetProperty("state").GetString()!;
+        Check(claudeUrl.Host == "claude.ai" && claudeUrl.Scheme == "https" && System.Web.HttpUtility.ParseQueryString(claudeUrl.Query)["redirect_uri"] == "http://localhost:54545/callback", "Claude desktop sign-in starts with its local callback listener");
+        using var claudeWaiting = JsonDocument.Parse(await management.GetStringAsync(address + "/v8/management/oauth/status?state=" + Uri.EscapeDataString(claudeState)));
+        Check(claudeWaiting.RootElement.GetProperty("status").GetString() == "wait" && (await management.DeleteAsync(address + "/v8/management/oauth/session?state=" + Uri.EscapeDataString(claudeState))).IsSuccessStatusCode,
+            "Claude sign-in stays pending and can be canceled without an upstream request");
     }
     var duplicate = Start("--daemon", "--core", core);
     Check(await Exited(duplicate) && duplicate.ExitCode == 0 && (await Control("status")).GetProperty("CorePid").GetInt32() == coreProcess.Id,

@@ -10,7 +10,9 @@ $zip = "dist/mProx-windows-$Arch.zip"
 Push-Location $repo
 try {
     # Start clean so files from another architecture never end up in this package.
-    if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+    $resolvedOutput = [IO.Path]::GetFullPath((Join-Path $repo $out))
+    if (-not $resolvedOutput.StartsWith([IO.Path]::GetFullPath($repo) + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Build output must be inside the repository' }
+    if (Test-Path -LiteralPath $resolvedOutput) { Remove-Item -LiteralPath $resolvedOutput -Recurse -Force }
     dotnet publish windows/mProx/mProx.csproj -c Release -p:Version=$Version -r "win-$Arch" --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o $out --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Desktop publish failed' }
     $env:GOOS = 'windows'; $env:GOARCH = @{ x64 = 'amd64'; arm64 = 'arm64' }[$Arch]; $env:CGO_ENABLED = '0'

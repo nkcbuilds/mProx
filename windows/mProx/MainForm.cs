@@ -15,6 +15,8 @@ internal sealed class MainForm : Form
     readonly System.Windows.Forms.Timer timer = new() { Interval = 5000 };
     readonly ActionButton privacy = new(), refresh = new();
     readonly List<AccountInfo> credentials = [];
+    readonly CancellationTokenSource lifetime = new();
+    readonly SemaphoreSlim refreshing = new(1, 1);
     QuotaJournal journal = QuotaJournal.Empty;
     DateTime journalWriteTime;
     DataGridView? grid;
@@ -29,12 +31,12 @@ internal sealed class MainForm : Form
         this.store = store; this.captureMode = captureMode;
         Text = "mProx"; Font = Theme.Font(); BackColor = Theme.Background; ForeColor = Theme.Text;
         using (var icon = typeof(MainForm).Assembly.GetManifestResourceStream("mprox.ico")) Icon = new Icon(icon!);
-        AutoScaleMode = AutoScaleMode.Dpi; ClientSize = new Size(1440, 960); MinimumSize = new Size(1130, 760);
+        AutoScaleMode = AutoScaleMode.Dpi; ClientSize = new Size(1440, 900); MinimumSize = new Size(900, 650);
         StartPosition = FormStartPosition.CenterScreen;
         SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
         var sidebar = new Panel { Dock = DockStyle.Left, Width = 236, Padding = new Padding(14, 22, 14, 18), BackColor = Theme.Background };
         Controls.Add(body); Controls.Add(sidebar);
-        body.Dock = DockStyle.Fill; body.Padding = new Padding(32, 26, 32, 14);
+        body.Dock = DockStyle.Fill; body.Padding = new Padding(24, 22, 24, 14);
         var logo = new PixelLogo { Name = "logo", Location = new Point(20, 22), Size = new Size(32, 32) };
         var brand = new Label { Text = "mProx", Font = Theme.Font(14, true), Location = new Point(60, 24), Size = new Size(150, 30) };
         sidebar.Controls.Add(logo); sidebar.Controls.Add(brand);
@@ -58,26 +60,37 @@ internal sealed class MainForm : Form
         });
         daemon.Controls.AddRange([status, local, start, stop]); sidebar.Controls.Add(daemon);
 
-        var header = new Panel { Dock = DockStyle.Top, Height = 66 };
+        var header = new Panel { Name = "header", Dock = DockStyle.Top, Height = 86 };
         heading.SetBounds(0, 4, 400, 40); heading.Font = Theme.Display(19); heading.AutoSize = true; heading.SendToBack();
         subtitle.SetBounds(2, 16, 700, 24); subtitle.ForeColor = Theme.Muted; subtitle.Font = Theme.Font(10.5f); subtitle.AutoEllipsis = true;
         privacy.Text = "Show emails"; privacy.Glyph = "\uE7B3"; privacy.Height = 38; privacy.BackColor = Theme.Raised; privacy.Width = privacy.Preferred;
         privacy.Click += (_, _) => { showEmails = !showEmails; privacy.Text = showEmails ? "Hide emails" : "Show emails"; privacy.Glyph = showEmails ? "\uED1A" : "\uE7B3"; privacy.Width = privacy.Preferred; LayoutHeader(header); RenderPage(); };
-        refresh.Text = "Refresh all credentials"; refresh.Glyph = "\uE72C"; refresh.Height = 38; refresh.BackColor = Theme.Text; refresh.ForeColor = Color.Black; refresh.Width = refresh.Preferred;
-        refresh.Click += async (_, _) => await Busy(() => RefreshData(true)); actions.Add(refresh);
+        refresh.Text = "Refresh"; refresh.Glyph = "\uE72C"; refresh.Height = 38; refresh.BackColor = Theme.Text; refresh.ForeColor = Color.Black; refresh.Width = refresh.Preferred;
+        refresh.Click += async (_, _) => { refresh.Enabled = false; try { await RefreshData(true); } finally { if (!IsDisposed) refresh.Enabled = !busy; } }; actions.Add(refresh);
         header.Controls.AddRange([heading, subtitle, privacy, refresh]);
         header.Resize += (_, _) => LayoutHeader(header);
         heading.TextChanged += (_, _) => LayoutHeader(header);
-        filters.Dock = DockStyle.Top; filters.Height = 50; filters.WrapContents = false; filters.Padding = new Padding(0, 2, 0, 0);
-        toolbar.Dock = DockStyle.Top; toolbar.Height = 54;
+        filters.Dock = DockStyle.Top; filters.AutoSize = true; filters.AutoSizeMode = AutoSizeMode.GrowAndShrink; filters.WrapContents = true; filters.Padding = new Padding(0, 2, 0, 10);
+        toolbar.Name = "quotaToolbar"; toolbar.Dock = DockStyle.Top; toolbar.Height = 54;
         toolbar.Resize += (_, _) => LayoutToolbar();
         note.Dock = DockStyle.Bottom; note.Height = 26; note.ForeColor = Theme.Muted; note.Font = Theme.Font(9); note.TextAlign = ContentAlignment.BottomLeft;
         note.Text = "Closing this window leaves the proxy running. Account data stays on this Windows user profile.";
-        page.Dock = DockStyle.Fill; page.AutoScroll = true;
+        page.Name = "page"; page.Dock = DockStyle.Fill; page.AutoScroll = true;
         body.Controls.Add(page); body.Controls.Add(toolbar); body.Controls.Add(filters); body.Controls.Add(header); body.Controls.Add(note);
-        timer.Tick += async (_, _) => { if (!busy && !polling) await RefreshData(false); };
-        Shown += async (_, _) => { if (!captureMode) { timer.Start(); await Busy(() => RefreshData(true)); } };
-        FormClosed += (_, _) => timer.Dispose();
+        timer.Tick += async (_, _) => {
+            if (!busy && !polling) await RefreshData(false);
+            if (IsDisposed) return;
+            foreach (var card in page.Controls.OfType<FlowLayoutPanel>().SelectMany(p => p.Controls.OfType<QuotaCard>()))
+            { card.Now = DateTimeOffset.UtcNow; card.Invalidate(); }
+        };
+        Shown += async (_, _) => {
+            if (captureMode) return;
+            var area = Screen.FromControl(this).WorkingArea;
+            Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+            Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
+            timer.Start(); await RefreshData(false);
+        };
+        FormClosed += (_, _) => { timer.Dispose(); lifetime.Cancel(); };
         journal = QuotaJournal.Load(store); journalWriteTime = File.GetLastWriteTimeUtc(QuotaJournal.PathFor(store)); Navigate(currentPage);
     }
 
@@ -91,22 +104,23 @@ internal sealed class MainForm : Form
     void LayoutHeader(Panel header)
     {
         refresh.Location = new Point(header.Width - refresh.Width, 6); privacy.Location = new Point(refresh.Left - privacy.Width - 10, 6);
-        subtitle.Left = heading.Left + Theme.Measure(heading.Text, heading.Font) + 16; subtitle.Top = heading.Top + heading.Height - subtitle.Height - 4;
-        subtitle.Width = Math.Max(60, privacy.Left - subtitle.Left - 12);
+        subtitle.SetBounds(2, 48, Math.Max(0, header.Width - 4), 24);
     }
     void LayoutToolbar()
     {
         if (toolbar.Controls.Count < 2) return;
         Control left = toolbar.Controls[0], right = toolbar.Controls[1];
-        left.Size = left.PreferredSize; right.Size = right.PreferredSize;
+        left.MaximumSize = new Size(toolbar.Width, 0); right.MaximumSize = new Size(toolbar.Width, 0);
+        left.Size = left.GetPreferredSize(new Size(toolbar.Width, 0)); right.Size = right.GetPreferredSize(new Size(toolbar.Width, 0));
         left.Location = new Point(0, 4);
         // The date controls wrap below the analysis controls at narrow widths.
         if (left.Width + right.Width + 16 <= toolbar.Width) { right.Location = new Point(toolbar.Width - right.Width, 4); toolbar.Height = 54; }
-        else { right.Location = new Point(0, 52); toolbar.Height = 102; }
+        else { right.Location = new Point(0, left.Bottom + 8); toolbar.Height = right.Bottom + 10; }
     }
 
     void Navigate(string name)
     {
+        if (currentPage != name) page.AutoScrollPosition = Point.Empty;
         currentPage = name;
         foreach (var entry in navigation) { entry.Value.Selected = entry.Key == name; entry.Value.ForeColor = entry.Key == name ? Theme.Text : Theme.Muted; entry.Value.Invalidate(); }
         RenderPage();
@@ -121,7 +135,10 @@ internal sealed class MainForm : Form
     {
         if (IsDisposed) return;
         var selected = grid?.SelectedRows.Count == 1 ? (grid.SelectedRows[0].Tag as AccountInfo)?.Id : null;
-        page.SuspendLayout(); Clear(page); grid = null; Clear(filters); Clear(toolbar);
+        var firstRow = grid?.FirstDisplayedScrollingRowIndex ?? -1;
+        var focusedName = ActiveControl?.ContainsFocus == true ? ActiveControl.Name : "";
+        var scroll = page.AutoScrollPosition;
+        page.SuspendLayout(); page.AutoScrollPosition = Point.Empty; Clear(page); grid = null; Clear(filters); Clear(toolbar);
         heading.Text = currentPage;
         subtitle.Text = $"{credentials.Count} credentials  ·  {credentials.Count(a => !a.Disabled)} enabled";
         var showFilters = currentPage is "Quota Management" or "Accounts" or "Dashboard";
@@ -139,15 +156,19 @@ internal sealed class MainForm : Form
             case "Settings": BuildSettings(); break;
         }
         page.ResumeLayout(true);
+        page.AutoScrollPosition = new Point(-scroll.X, -scroll.Y);
+        if (grid != null && firstRow >= 0 && firstRow < grid.RowCount) grid.FirstDisplayedScrollingRowIndex = firstRow;
+        if (!string.IsNullOrEmpty(focusedName)) Controls.Find(focusedName, true).FirstOrDefault()?.Focus();
+        NativeTheme.ApplyControls(page);
     }
     void BuildFilters()
     {
-        var providers = new[] { "All", "codex" }.Concat(credentials.Select(a => a.Provider)).Distinct().ToList();
+        var providers = new[] { "All", "codex", "claude" }.Concat(credentials.Select(a => a.Provider)).Distinct().ToList();
         if (!providers.Contains(filter)) filter = "All";
         foreach (var provider in providers)
         {
             var count = provider == "All" ? credentials.Count : credentials.Count(a => a.Provider == provider);
-            var chip = new ActionButton { Text = provider == "All" ? "All" : QuotaMath.ProviderName(provider), Badge = count.ToString(), Flat = true, Height = 38,
+            var chip = new ActionButton { Name = "filter-" + provider, Text = provider == "All" ? "All" : QuotaMath.ProviderName(provider), Badge = count.ToString(), Flat = true, Height = 38,
                 Glyph = provider == "All" ? "\uE80A" : "", Picture = provider == "All" ? null : Theme.ProviderIcon(provider, 16),
                 Selected = provider == filter, BackColor = Theme.Background, ForeColor = provider == filter ? Theme.Text : Color.FromArgb(200, 200, 200), Margin = new Padding(0, 0, 4, 0) };
             chip.Width = chip.Preferred;
@@ -157,11 +178,11 @@ internal sealed class MainForm : Form
     IEnumerable<AccountInfo> Filtered => credentials.Where(a => filter == "All" || a.Provider == filter);
     void BuildQuota()
     {
-        var left = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Height = 44 };
-        var right = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Height = 44 };
+        var left = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Height = 44 };
+        var right = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Height = 44 };
         ActionButton Segment(SegmentPanel group, string label, bool selected, Action choose)
         {
-            var b = new ActionButton { Text = label, Height = 34, Flat = true, Selected = selected, BackColor = group.BackColor,
+            var b = new ActionButton { Name = "quota-" + label, Text = label, Height = 34, Flat = true, Selected = selected, BackColor = group.BackColor,
                 ForeColor = selected ? Theme.Text : Theme.Muted, Margin = new Padding(0, 0, 2, 0) };
             b.Width = Math.Max(44, b.Preferred - 4); b.Click += (_, _) => { choose(); RenderPage(); }; group.Controls.Add(b); return b;
         }
@@ -181,15 +202,17 @@ internal sealed class MainForm : Form
 
         var mode = new SegmentPanel(); left.Controls.Add(mode);
         Segment(mode, "Remaining", !drain, () => drain = false); Segment(mode, "Drain rate", drain, () => drain = true);
-        Caption(left, "Burn rate");
-        var burn = new SegmentPanel(); left.Controls.Add(burn);
+        var burnGroup = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
+        left.Controls.Add(burnGroup); Caption(burnGroup, "Burn rate");
+        var burn = new SegmentPanel(); burnGroup.Controls.Add(burn);
         foreach (var hours in new[] { 1, 3, 6 }) Segment(burn, $"{hours}h", burnHours == hours, () => burnHours = hours);
-        Caption(left, "Future usage");
+        var futureGroup = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
+        left.Controls.Add(futureGroup); Caption(futureGroup, "Future usage");
         var usages = new[] { ("Same as now", 1.0), ("Half as much", .5), ("50% more", 1.5), ("Double", 2.0) };
-        Menu(left, projection ? usages.First(u => u.Item2 == usage).Item1 : "Hidden", "usage",
+        Menu(futureGroup, projection ? usages.First(u => u.Item2 == usage).Item1 : "Hidden", "usage",
             usages.Select(u => (u.Item1, projection && usage == u.Item2, (Action)(() => { usage = u.Item2; projection = true; })))
                 .Append(("-", false, () => { })).Append(("Hide projection", !projection, () => projection = false)));
-        var accountsToggle = new ActionButton { Text = "By account", Height = 36, Selected = byAccount, BackColor = Color.FromArgb(17, 17, 17),
+        var accountsToggle = new ActionButton { Name = "quota-accounts", Text = "By account", Height = 36, Selected = byAccount, BackColor = Color.FromArgb(17, 17, 17),
             ForeColor = byAccount ? Theme.Text : Theme.Muted, Margin = new Padding(0, 1, 0, 0) };
         accountsToggle.Width = accountsToggle.Preferred; accountsToggle.Click += (_, _) => { byAccount = !byAccount; RenderPage(); };
         left.Controls.Add(accountsToggle);
@@ -210,11 +233,12 @@ internal sealed class MainForm : Form
         Nav("", "\uE76C", () => shift++, 36).Margin = Padding.Empty;
         toolbar.Controls.Add(left); toolbar.Controls.Add(right); LayoutToolbar();
 
-        if (filter is not ("All" or "codex")) { AddMessage("Quota support", "This provider's credentials are visible in Accounts. Quota collection in this Windows build currently supports Codex accounts."); return; }
+        if (filter is not ("All" or "codex" or "claude")) { AddMessage("Quota support", "This provider's credentials are visible in Accounts. Quota collection supports ChatGPT and Claude accounts."); return; }
         var stack = Stack();
+        foreach (var provider in (filter == "All" ? new[] { "codex", "claude" }.Where(p => p == "codex" || credentials.Any(a => a.Provider == p)) : new[] { filter }))
         foreach (var kind in new[] { "Session", "Weekly" })
         {
-            var card = new QuotaCard { Pool = QuotaMath.Pool(journal, Filtered, kind, now, burnHours), ObservedAt = journal.UpdatedAt, Now = now,
+            var card = new QuotaCard { Provider = provider, Pool = QuotaMath.Pool(journal, Filtered.Where(a => a.Provider == provider), kind, now, burnHours), ObservedAt = journal.UpdatedAt, Now = now,
                 Start = windowStart, End = windowEnd, RangeDays = rangeDays, BurnHours = burnHours, Projection = projection, DrainView = drain,
                 Usage = usage, ShowAccounts = byAccount };
             AddStack(stack, card);
@@ -236,10 +260,11 @@ internal sealed class MainForm : Form
     }
     void BuildAccounts(string? selected)
     {
-        var actionsBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 58, WrapContents = false };
-        actionsBar.Controls.Add(Button("Add ChatGPT account", () => SignIn(null), true, 197));
+        var actionsBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Padding = new Padding(0, 0, 0, 14) };
+        actionsBar.Controls.Add(Button("Add ChatGPT account", () => SignIn(AccountProvider.Codex), true, 197));
+        actionsBar.Controls.Add(Button("Add Claude account", () => SignIn(AccountProvider.Claude), width: 185));
         actionsBar.Controls.Add(Button("Enable / disable", ToggleAccount, width: 153));
-        actionsBar.Controls.Add(Button("Sign in again", () => Selected is { } account ? SignIn(account) : SelectAccount(), width: 132));
+        actionsBar.Controls.Add(Button("Sign in again", () => Selected is { } account ? SignIn(AccountProvider.For(account.Provider), account) : SelectAccount(), width: 132));
         var table = new DataGridView { Dock = DockStyle.Fill, BackgroundColor = Theme.Surface, BorderStyle = BorderStyle.None,
             ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false,
             MultiSelect = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect, RowHeadersVisible = false,
@@ -257,20 +282,20 @@ internal sealed class MainForm : Form
             string Window(string kind)
             {
                 if (account.Disabled) return "Disabled";
-                if (account.Provider != "codex") return "Not supported";
+                if (account.Provider is not ("codex" or "claude")) return "Not supported";
                 var w = reading?.Windows.FirstOrDefault(w => w.Kind == kind);
                 return w is null ? reading?.Status ?? "Not checked" : $"{100 - w.Used:0.#}%" +
                     (w.ResetAt > 0 ? $"\nResets {DateTimeOffset.FromUnixTimeSeconds(w.ResetAt).ToLocalTime():ddd h:mm tt}" : "") +
                     (journal.UpdatedAt < DateTimeOffset.UtcNow.AddMinutes(-15) || w.ResetAt <= DateTimeOffset.UtcNow.ToUnixTimeSeconds() ? " · stale" : "");
             }
             var row = table.Rows[table.Rows.Add(account.Display(showEmails, index) + "\n" + QuotaMath.ProviderName(account.Provider),
-                account.Status.Length > 0 ? account.Status : "Connected", reading?.Plan.Length > 0 ? reading.Plan : account.Plan,
+                account.Status.Length > 0 ? account.Status : "Connected", reading?.Plan.Length > 0 ? reading.Plan : account.Plan.Length > 0 ? account.Plan : "Not reported",
                 Window("Session"), Window("Weekly"))]; row.Tag = account;
             if (account.Disabled) row.DefaultCellStyle.ForeColor = Theme.Muted;
             if (account.Id == selected) { row.Selected = true; table.CurrentCell = row.Cells[0]; }
         }
         grid = table;
-        var hint = Paragraph(credentials.Count == 0 ? "No accounts connected. Start the proxy, then add each ChatGPT Business account. OpenAI sign-in opens in your browser; management stays here." :
+        var hint = Paragraph(credentials.Count == 0 ? "No accounts connected. Start the proxy, then add a ChatGPT or Claude account. Provider sign-in opens in your browser; management stays here." :
             "Emails are hidden by default. Quotas refresh in the daemon every five minutes. Enabling or disabling an account changes its eligibility for new requests.", 60);
         hint.Dock = DockStyle.Bottom;
         page.Controls.Add(table); page.Controls.Add(hint); page.Controls.Add(actionsBar);
@@ -286,7 +311,13 @@ internal sealed class MainForm : Form
         AddStack(stack, InfoCard("2   Select this provider for your threads", "Paste the copied launch arguments into that instance, then use it for your threads. T3 Code's separately managed ChatGPT connection does not go through mProx.", "View compatibility", () => Navigate("Compatibility"), 162));
         var hub = InfoCard("3   Optional: pooled usage inside T3 Code", "Under Usage providers, add this local hub. T3 Code needs the internal endpoint and management key once; mProx handles them automatically for its own screens.", "Copy hub address", () => Clipboard.SetText(store.Endpoint), 162);
         var key = Button("Copy management key", () => { Clipboard.SetText(store.Connection.ManagementKey); return Task.CompletedTask; }, width: 194);
-        key.Location = new Point(206, 108); hub.Controls.Add(key); AddStack(stack, hub);
+        key.Location = new Point(206, 108); hub.Controls.Add(key);
+        hub.Resize += (_, _) => {
+            var first = hub.Controls.OfType<Button>().First();
+            key.Location = new Point(first.Right + 12, first.Top);
+        };
+        AddStack(stack, hub);
+        AddStack(stack, InfoCard("Claude Code connection", "Add a Claude account in Accounts, then set these environment variables on your Claude Code provider or shell. Choose a Claude model available to your account.", "Copy Claude environment", () => Clipboard.SetText(store.ClaudeEnvironment), 178));
         AddStack(stack, Paragraph("Copied launch arguments and keys are private. The loopback address connects apps on this laptop; you do not need to open a management URL or enter a key in this app. mProx never rewrites your T3 Code or Codex settings.", 70));
     }
     void BuildActivity()
@@ -363,9 +394,18 @@ internal sealed class MainForm : Form
     {
         var card = new SurfacePanel { Height = height };
         var text = new Label { Text = description, ForeColor = Theme.Muted, Location = new Point(25, 57), Height = 45, AutoEllipsis = true };
-        card.Controls.Add(Title(title, 22, 16)); card.Controls.Add(text);
-        card.Resize += (_, _) => { text.Width = Math.Max(200, card.Width - 50); foreach (var label in card.Controls.OfType<Label>().Where(l => l != text)) label.Width = card.Width - 48; };
+        var titleLabel = Title(title, 22, 16);
+        card.Controls.Add(titleLabel); card.Controls.Add(text);
         var button = Button(action, () => { click(); return Task.CompletedTask; }, width: Math.Max(165, TextRenderer.MeasureText(action, Font).Width + 30)); button.Location = new Point(24, 104);
+        card.Resize += (_, _) => {
+            var width = Math.Max(200, card.Width - 50);
+            titleLabel.Width = width;
+            titleLabel.Height = Math.Max(34, TextRenderer.MeasureText(title, titleLabel.Font, new Size(width, int.MaxValue), TextFormatFlags.WordBreak).Height);
+            text.SetBounds(25, titleLabel.Bottom + 8, width, Math.Max(32, TextRenderer.MeasureText(description, text.Font, new Size(width, int.MaxValue), TextFormatFlags.WordBreak).Height + 4));
+            button.Top = text.Bottom + 14;
+            var required = Math.Max(height, button.Bottom + 22);
+            if (card.Height != required) card.Height = required;
+        };
         card.Controls.Add(button); return card;
     }
     void AddMessage(string title, string description)
@@ -374,15 +414,16 @@ internal sealed class MainForm : Form
     }
     ActionButton Button(string text, Func<Task> click, bool primary = false, int width = 150)
     {
-        var button = new ActionButton { Text = text, Width = width, BackColor = primary ? Theme.Text : Theme.Raised, ForeColor = primary ? Color.Black : Theme.Text };
+        var button = new ActionButton { Name = "action-" + text, Text = text, Width = width, Enabled = !busy, BackColor = primary ? Theme.Text : Theme.Raised, ForeColor = primary ? Color.Black : Theme.Text, Margin = new Padding(0, 0, 8, 8) };
         button.Click += async (_, _) => await Busy(click); actions.Add(button); return button;
     }
     async Task Busy(Func<Task> action)
     {
-        if (busy) return; busy = true; actions.ForEach(b => b.Enabled = false); UseWaitCursor = true;
+        if (busy) { note.Text = "An account or proxy operation is still in progress."; return; }
+        busy = true; actions.ForEach(b => b.Enabled = false);
         try { await action(); }
         catch (Exception error) { if (!IsDisposed) note.Text = error.Message; }
-        finally { if (!IsDisposed) { busy = false; actions.ForEach(b => b.Enabled = true); UseWaitCursor = false; } }
+        finally { if (!IsDisposed) { busy = false; actions.ForEach(b => b.Enabled = true); } }
     }
     async Task PollStatus()
     {
@@ -393,27 +434,29 @@ internal sealed class MainForm : Form
     void ShowStatus() { status.Text = phase == "Ready" ? "●  Proxy running" : "○  Proxy " + phase.ToLowerInvariant(); status.ForeColor = phase == "Ready" ? Theme.Green : Theme.Muted; }
     async Task RefreshData(bool requestQuotas)
     {
-        if (polling) return; polling = true;
+        if (!requestQuotas && polling) return;
+        try { await refreshing.WaitAsync(lifetime.Token); } catch (OperationCanceledException) { return; }
+        polling = true;
         try
         {
             await PollStatus(); if (IsDisposed) return;
             if (phase != "Ready") { if (requestQuotas) note.Text = "Start the proxy to connect accounts and refresh quotas."; return; }
-            using var api = new Api(store); using var data = await api.Get("/credentials");
+            using var api = new Api(store, lifetime.Token); using var data = await api.Get("/credentials");
             var updated = AccountInfo.ReadAll(data.RootElement);
             var writeTime = File.GetLastWriteTimeUtc(QuotaJournal.PathFor(store));
-            var nextJournal = writeTime != journalWriteTime ? QuotaJournal.Load(store) : journal;
+            var nextJournal = writeTime != journalWriteTime ? await Task.Run(() => QuotaJournal.Load(store), lifetime.Token) : journal;
             journalWriteTime = writeTime;
             var changed = !updated.SequenceEqual(credentials) || nextJournal.UpdatedAt != journal.UpdatedAt;
             if (IsDisposed) return;
             credentials.Clear(); credentials.AddRange(updated); journal = nextJournal;
-            if (requestQuotas) { await Supervisor.Send(store, "refresh-quotas"); note.Text = "Quota refresh requested. Results appear here when collection completes."; }
-            if (changed || requestQuotas) RenderPage();
+            if (requestQuotas) { await Supervisor.Send(store, "refresh-quotas"); if (IsDisposed) return; note.Text = "Quota refresh requested. Results appear here when collection completes."; }
+            if (changed) RenderPage();
             if (!requestQuotas && changed && journal.UpdatedAt != default)
                 note.Text = $"Quota observations updated {journal.UpdatedAt.ToLocalTime():h:mm tt}. Closing this window leaves collection running.";
         }
         catch (Exception e) when (e is HttpRequestException or IOException or JsonException or OperationCanceledException)
         { if (!IsDisposed) note.Text = "Could not refresh from the local proxy. Check Activity for diagnostics."; }
-        finally { polling = false; }
+        finally { polling = false; refreshing.Release(); }
     }
     async Task ToggleAccount()
     {
@@ -422,17 +465,25 @@ internal sealed class MainForm : Form
         using var api = new Api(store); using var result = await api.Patch("/credentials/status", new { name = account.Name, disabled = !account.Disabled });
         await RefreshData(true);
     }
-    async Task SignIn(AccountInfo? account)
+    async Task SignIn(AccountProvider provider, AccountInfo? account = null)
     {
-        if (account is not null && account.Provider != "codex") { note.Text = "Desktop sign-in currently supports Codex / ChatGPT accounts."; return; }
-        using var api = new Api(store);
-        var route = "/oauth/auth-url?provider=codex" + (account == null ? "" : "&name=" + Uri.EscapeDataString(account.Name));
-        JsonDocument response;
-        try { response = await api.Get(route + "&is_webui=true"); } catch (HttpRequestException) { response = await api.Get(route); }
-        using var login = response;
-        if (!Uri.TryCreate(Api.Text(response.RootElement, "url"), UriKind.Absolute, out var authorization) || authorization.Scheme != "https" ||
-            !new[] { "auth.openai.com", "auth0.openai.com" }.Contains(authorization.Host)) throw new InvalidDataException("Proxy returned an unexpected OpenAI authorization address.");
-        using var dialog = new LoginForm(store, authorization, Api.Text(response.RootElement, "state")); dialog.ShowDialog(this); await RefreshData(true);
+        using var api = new Api(store, lifetime.Token);
+        var route = "/oauth/auth-url?provider=" + provider.Id + "&is_webui=true" + (account == null ? "" : "&name=" + Uri.EscapeDataString(account.Name));
+        using var response = await api.Get(route);
+        if (IsDisposed) return;
+        var state = Api.Text(response.RootElement, "state");
+        try
+        {
+            var authorization = provider.ValidateAuthorization(Api.Text(response.RootElement, "url"));
+            if (string.IsNullOrWhiteSpace(state)) throw new InvalidDataException("Proxy returned an invalid sign-in session.");
+            using var dialog = new LoginForm(store, provider, authorization, state); dialog.ShowDialog(this);
+        }
+        finally
+        {
+            // Also cancel sessions rejected before the sign-in dialog could be shown.
+            if (state.Length > 0) { try { using var result = await api.Delete("/oauth/session?state=" + Uri.EscapeDataString(state)); } catch (HttpRequestException) { } }
+        }
+        await RefreshData(true);
     }
 
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); NativeTheme.Apply(this); }

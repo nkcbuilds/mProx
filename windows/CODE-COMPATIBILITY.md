@@ -57,7 +57,7 @@ T3's [portable-handoff contract](https://github.com/pingdotgg/t3code/blob/62c98d
 
 ### Provider setup remains provider-specific
 
-The desktop manager currently adds and displays Codex credentials. Its generated launch arguments configure the Codex driver. The retained CLIProxyAPI SDK includes other provider executors, but that does not automatically configure a native Claude or Antigravity T3 instance.
+As of 2026-12-05, the desktop manager adds and displays both Codex and Claude OAuth credentials and collects their general usage windows in separate pools. Its launch arguments configure the Codex driver; **Copy Claude environment** supplies the local endpoint and client token for a manually configured Claude Code provider. These desktop additions do not certify real Claude OAuth renewal or the complete native T3 Claude workflow. Antigravity still needs separate provider setup.
 
 T3's Claude driver supports a custom endpoint through its per-instance environment; the native Claude probe exercised that transport with a simulated Codex backend. A real setup must explicitly set its endpoint/token and model aliases. T3's native Antigravity integration uses its own ACP runtime and profile. Routing an Antigravity model through a Codex endpoint and running T3's native Antigravity driver are different configurations. No native Antigravity runtime was executed in this audit.
 

@@ -15,6 +15,10 @@ permissions:
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: build-${{ matrix.arch }}
@@ -27,6 +31,10 @@ jobs:
             runner: windows-11-arm
     runs-on: ${{ matrix.runner }}
     steps:
+      - name: Validate release tag
+        shell: pwsh
+        run: |
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw 'Expected a version tag such as v0.1.1' }
       - name: Checkout
         uses: actions/checkout@v4
         with:
@@ -43,6 +51,9 @@ jobs:
       - name: Build Windows package
         shell: pwsh
         run: ./windows/build.ps1 -Arch ${{ matrix.arch }} -Version $env:TAG.TrimStart('v')
+      - name: Test proxy core
+        if: matrix.arch == 'x64'
+        run: go test ./cmd/mprox-core/... ./sdk/api/handlers/openai ./sdk/api/handlers/claude -count=1
       - name: Process smoke tests
         shell: pwsh
         run: dotnet run --project windows/mProx.SmokeTests -c Release -- dist/windows/mProx.exe dist/windows/mprox-core.exe
@@ -60,7 +71,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      packages: write
     steps:
+      - name: Checkout publishing scripts
+        uses: actions/checkout@v4
+      - name: Set up ORAS
+        uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1
+        with:
+          version: '1.4.0'
       - name: Download packages
         uses: actions/download-artifact@v4
         with:
@@ -72,23 +90,39 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
           cd dist
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            # A retry publishes the original release bytes, without replacing existing assets.
+            gh release download "$TAG" --repo "$REPO" --pattern 'mProx-windows-*.zip' --pattern SHA256SUMS.txt --clobber
+            sha256sum -c SHA256SUMS.txt
+            exit 0
+          fi
           sha256sum mProx-windows-*.zip > SHA256SUMS.txt
           cat > notes.md <<NOTES
           Portable, self-contained Windows builds. There's no installer and nothing else to install.
 
           | Your PC | Download |
           | --- | --- |
-          | Most Windows PCs (Intel / AMD) | **mProx-windows-x64.zip** |
-          | Windows on ARM (Snapdragon, Surface Pro X / 11) | **mProx-windows-arm64.zip** |
+          | Most Windows PCs (Intel / AMD) | [mProx-windows-x64.zip](https://github.com/${REPO}/releases/download/${TAG}/mProx-windows-x64.zip) |
+          | Windows on ARM (Snapdragon, Surface Pro X / 11) | [mProx-windows-arm64.zip](https://github.com/${REPO}/releases/download/${TAG}/mProx-windows-arm64.zip) |
 
           1. Download the ZIP for your PC and extract it anywhere.
           2. Keep \`mProx.exe\` and \`mprox-core.exe\` together and open **mProx.exe**.
-          3. Click **Start proxy**, then add your ChatGPT accounts under **Accounts**.
+          3. Click **Start proxy**, then add your ChatGPT or Claude accounts under **Accounts**.
+
+          Includes ChatGPT and Claude account sign-in, separate provider quota pools, and native client connection settings. Real-account OAuth renewal and complete live T3 workflows remain unverified.
+
+          The same ZIPs and checksums are available as a Windows bundle in [GitHub Packages](https://github.com/${GITHUB_REPOSITORY_OWNER}?tab=packages&repo_name=${GITHUB_REPOSITORY#*/}). It is an OCI artifact containing downloads, rather than a runnable container image.
 
           Windows SmartScreen may warn because the executables aren't code-signed. If you trust this build, choose **More info → Run anyway**. \`SHA256SUMS.txt\` lists the ZIP hashes, and \`BUILD.json\` inside each ZIP records the exact source commit.
 
           Both builds passed the process smoke tests and the UI/quota tests on their own architecture before publishing. See the [README](https://github.com/${REPO}#readme) for setup and how account switching works.
           NOTES
           gh release create "$TAG" mProx-windows-x64.zip mProx-windows-arm64.zip SHA256SUMS.txt \
-            --repo "$REPO" --title "mProx $TAG" --notes-file notes.md --prerelease
+            --repo "$REPO" --verify-tag --title "mProx $TAG" --notes-file notes.md --prerelease
+      - name: Publish and verify GitHub Packages bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bash windows/publish-oci.sh dist

@@ -18,6 +18,9 @@ internal sealed class QuotaCard : Control
     Rectangle plot;
     List<PoolPoint> visible = [];
     int? hoverX;
+    (PoolView Pool, DateTimeOffset At, DateTimeOffset Horizon, DateTimeOffset End, DateTimeOffset Now, double Usage)? forecastKey;
+    DateTimeOffset? cachedPoolEmpty, cachedChartEmpty, cachedFirstEmpty;
+    List<(DateTimeOffset At, double Gain)> cachedGains = [];
     readonly Font title = Theme.Font(12, true), amount = Theme.Display(30), normal = Theme.Font(10), value = Theme.Font(11, true),
         small = Theme.Font(9), tiny = Theme.Font(8.5f);
 
@@ -25,7 +28,7 @@ internal sealed class QuotaCard : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         Height = 470; BackColor = Theme.Surface; ForeColor = Theme.Text; Margin = new Padding(0, 0, 0, 18);
-        AccessibleName = "Codex quota history"; AccessibleRole = AccessibleRole.Chart;
+        AccessibleRole = AccessibleRole.Chart;
     }
 
     // Narrow cards move the four stats below the headline figure instead of truncating them.
@@ -33,7 +36,8 @@ internal sealed class QuotaCard : Control
     protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); var h = Compact ? 524 : 470; if (Height != h) Height = h; }
     Color Accent => Pool.Kind == "Session" ? Theme.Blue : Theme.Coral;
     bool HasData => Pool.Total > 0 && Pool.Loaded == Pool.Total;
-    bool CanForecast => Projection && Pool.Fresh && Pool.BurnPerHour.HasValue;
+    internal bool Fresh => Pool.Fresh && ObservedAt > Now.AddMinutes(-15) && Pool.Windows.All(w => w.Window.ResetAt > Now.ToUnixTimeSeconds());
+    internal bool CanForecast => Projection && Fresh && Pool.BurnPerHour.HasValue;
     DateTimeOffset Horizon => End > Now.AddDays(7) ? End : Now.AddDays(7);
 
     protected override void OnPaint(PaintEventArgs e)
@@ -59,7 +63,7 @@ internal sealed class QuotaCard : Control
         {
             Draw(g, Pool.Total == 0 ? "Your quota history starts here" : "Waiting for quota observations", title, Theme.Text,
                 plot.Left, plot.Top + plot.Height / 2 - 30, plot.Width, 28, TextFormatFlags.HorizontalCenter);
-            Draw(g, Pool.Total == 0 ? "Add a ChatGPT account in Accounts to see its limits." : "Refresh credentials with the proxy running. Unavailable limits are never treated as zero.",
+            Draw(g, Pool.Total == 0 ? $"Add a {(Provider == "claude" ? "Claude" : "ChatGPT")} account in Accounts to see its limits." : "Refresh credentials with the proxy running. Unavailable limits are never treated as zero.",
                 normal, Theme.Muted, plot.Left, plot.Top + plot.Height / 2 + 4, plot.Width, 26, TextFormatFlags.HorizontalCenter);
         }
         if (Now >= Start && Now <= End)
@@ -70,6 +74,7 @@ internal sealed class QuotaCard : Control
         }
         PaintHover(g, max);
         PaintLegend(g);
+        AccessibleName = $"{QuotaMath.ProviderName(Provider)} {Pool.Kind} quota history";
         AccessibleDescription = $"{Pool.Kind}, {Pool.Loaded} of {Pool.Total} accounts loaded. " + (HasData ? $"{Pool.Remaining:0.#} percentage points last reported remaining." : "No complete reading.");
     }
 
@@ -84,19 +89,28 @@ internal sealed class QuotaCard : Control
         var number = HasData ? $"{Pool.Remaining:0.#}%" : "—";
         Draw(g, number, amount, Theme.Text, 22, 54, 260, 60);
         var numberWidth = Theme.Measure(number, amount);
-        Draw(g, HasData ? $"of {Pool.Total * 100}%" + (Pool.Fresh ? "" : "  ·  last reported") : $"{Pool.Loaded} of {Pool.Total} accounts loaded",
+        Draw(g, HasData ? $"of {Pool.Total * 100}%" + (Fresh ? "" : "  ·  last reported") : $"{Pool.Loaded} of {Pool.Total} accounts loaded",
             normal, Theme.Muted, 30 + numberWidth, 82, 260, 24);
 
         var columns = new List<(string Label, string Value, bool Strong)>();
         var forecast = CanForecast;
-        var poolEmpty = forecast ? QuotaMath.PoolEmpty(Pool, ObservedAt, Horizon, Usage) : null;
+        var key = (Pool, ObservedAt, Horizon, End, Now, Usage);
+        if (forecast && forecastKey != key)
+        {
+            cachedPoolEmpty = QuotaMath.PoolEmpty(Pool, ObservedAt, Horizon, Usage);
+            cachedChartEmpty = End == Horizon ? cachedPoolEmpty : QuotaMath.PoolEmpty(Pool, ObservedAt, End, Usage);
+            cachedFirstEmpty = QuotaMath.FirstEmpty(Pool, ObservedAt, Horizon, Usage);
+            cachedGains = QuotaMath.ResetGains(Pool, ObservedAt, End > Now.AddDays(30) ? End : Now.AddDays(30), Usage);
+            forecastKey = key;
+        }
+        var poolEmpty = forecast ? cachedPoolEmpty : null;
         columns.Add(("Pool empty", !forecast ? "—" : poolEmpty is { } pe ? When(pe) : $"Not by {Horizon.ToLocalTime():MMM d}", poolEmpty != null));
         string first;
         if (HasData && Pool.Windows.Any(w => w.Window.Used >= 100)) first = "Now";
         else if (!forecast) first = "—";
-        else first = QuotaMath.FirstEmpty(Pool, ObservedAt, Horizon, Usage) is { } fe ? In(fe - Now) : $"Not by {Horizon.ToLocalTime():MMM d}";
+        else first = cachedFirstEmpty is { } fe ? In(fe - Now) : $"Not by {Horizon.ToLocalTime():MMM d}";
         columns.Add(("First empty", first, first.StartsWith("in ") || first == "Now"));
-        var gains = forecast ? QuotaMath.ResetGains(Pool, ObservedAt, Now.AddDays(30), Usage).Where(r => r.At > Now && r.Gain >= .5).ToList() : [];
+        var gains = forecast ? cachedGains.Where(r => r.At > Now && r.Gain >= .5).ToList() : [];
         string reset;
         if (gains.Count > 0) reset = $"+{gains[0].Gain:0}%  {When(gains[0].At)}";
         else if (Pool.NextReset is { } next) reset = $"+{Pool.Windows.Where(w => w.Window.ResetAt == next.ToUnixTimeSeconds()).Sum(w => w.Window.Used):0}%  {When(next)}";
@@ -141,7 +155,7 @@ internal sealed class QuotaCard : Control
         {
             var local = Start.ToLocalTime();
             var day = new DateTimeOffset(local.Date, local.Offset);
-            var every = span.TotalDays > 16 ? 2 : 1;
+            var every = Math.Max(1, (int)Math.Ceiling(span.TotalDays / Math.Max(1, plot.Width / 75)));
             for (var i = 0; day <= End; day = day.AddDays(1), i++)
             {
                 if (day >= Start) { var x = X(day); g.DrawLine(grid, x, plot.Top, x, plot.Bottom); }
@@ -202,12 +216,12 @@ internal sealed class QuotaCard : Control
             g.DrawLines(forecast, projected.ToArray());
         }
         var lastGain = float.MinValue;
-        foreach (var (at, gain) in QuotaMath.ResetGains(Pool, ObservedAt, End, Usage).Where(r => r.At > from && r.Gain >= .5))
+        foreach (var (at, gain) in cachedGains.Where(r => r.At > from && r.At <= End && r.Gain >= .5))
         {
             var x = X(at); if (x - lastGain < 50 || Math.Abs(x - X(Now)) < 36) continue;
             Draw(g, $"+{gain:0}%", tiny, Theme.Muted, x - 30, Y(QuotaMath.Project(Pool, ObservedAt, at, Usage), max) - 22, 60, 18, TextFormatFlags.HorizontalCenter); lastGain = x;
         }
-        if (QuotaMath.PoolEmpty(Pool, ObservedAt, End, Usage) is { } empty && empty >= from)
+        if (cachedChartEmpty is { } empty && empty >= from)
         {
             var x = X(empty);
             using var ring = new Pen(Theme.Text, 2); using var hole = new SolidBrush(BackColor);
@@ -227,22 +241,26 @@ internal sealed class QuotaCard : Control
     {
         using var pen = new Pen(Color.FromArgb(90, color), 1.2f);
         using var dashed = new Pen(Color.FromArgb(70, color), 1.1f) { DashPattern = [3, 3] };
-        var windows = Pool.Windows.ToList();
-        var index = 0;
         foreach (var (id, series) in Pool.Series)
         {
-            var points = series.Where(p => p.At >= Start && p.At <= End).Select(p => new PointF(X(p.At), Y(p.Remaining, max))).ToArray();
-            if (points.Length > 1) g.DrawLines(pen, points);
-            if (CanForecast && index < windows.Count && End > Now)
+            var points = new List<PointF>();
+            DateTimeOffset? previous = null;
+            foreach (var point in series.Where(p => p.At >= Start && p.At <= End && p.At <= Now))
             {
-                var (w, burn) = windows[index];
+                if (previous is { } before && point.At - before > TimeSpan.FromMinutes(15))
+                { if (points.Count > 1) g.DrawLines(pen, points.ToArray()); points.Clear(); }
+                points.Add(new(X(point.At), Y(point.Remaining, max))); previous = point.At;
+            }
+            if (points.Count > 1) g.DrawLines(pen, points.ToArray());
+            if (CanForecast && Pool.AccountWindows.TryGetValue(id, out var accountWindow) && End > Now)
+            {
+                var (w, burn) = accountWindow;
                 var from = Now > Start ? Now : Start;
                 var times = Enumerable.Range(0, 121).Select(i => from.AddTicks((End - from).Ticks * i / 120))
                     .Concat(QuotaMath.Resets(w, from, End).SelectMany(at => new[] { at.AddMilliseconds(-1), at })).OrderBy(t => t);
                 var projected = times.Select(t => new PointF(X(t), Y(QuotaMath.ProjectWindow(w, burn, ObservedAt, t, Usage), max))).ToArray();
                 if (projected.Length > 1 && projected.All(p => float.IsFinite(p.Y))) g.DrawLines(dashed, projected);
             }
-            index++;
         }
     }
 
@@ -306,7 +324,7 @@ internal sealed class QuotaCard : Control
                 Draw(g, Usage == 1 ? "Projected" : $"Projected at {Usage:0.#}× usage", small, Theme.Muted, 222, y - 10, 180, 20);
             }
         }
-        var caption = !HasData ? "" : !Pool.Fresh ? "Last reading is stale or its reset has passed. Refresh to update." :
+        var caption = !HasData ? "" : !Fresh ? "Last reading is stale or its reset has passed. Refresh to update." :
             DrainView ? "Reset boundaries and collection gaps are excluded." : !Projection ? "Projection hidden" :
             Pool.BurnPerHour is null ? "Projection needs a few minutes of recent observations." : "";
         if (caption.Length > 0) Draw(g, caption, small, Theme.Muted, 400, y - 10, Width - 426, 20, TextFormatFlags.Right);

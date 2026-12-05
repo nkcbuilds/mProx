@@ -35,7 +35,7 @@ jobs:
           dotnet-version: '9.0.x'
       - name: Test proxy core
         if: matrix.arch == 'x64'
-        run: go test ./cmd/mprox-core/... ./sdk/api/handlers/openai -count=1
+        run: go test ./cmd/mprox-core/... ./sdk/api/handlers/openai ./sdk/api/handlers/claude -count=1
       - name: Build Windows package
         shell: pwsh
         run: ./windows/build.ps1 -Arch ${{ matrix.arch }} -Version "0.0.0-ci.${{ github.run_number }}"

@@ -4,17 +4,28 @@
 
 # mProx
 
-**Pool your ChatGPT accounts behind one local endpoint, so your coding agents in T3 Code keep working when one account runs out.**
+**Pool your ChatGPT and Claude accounts behind one local endpoint, so your coding agents can keep working when one account runs out.**
 
 A Windows desktop app and background daemon. A fork of [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI), rebuilt to work properly with [T3 Code](https://github.com/pingdotgg/t3code).
 
-![Platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0b0b0b)
+![Platform: Windows x64 and ARM64](https://img.shields.io/badge/platform-Windows%20x64%20%2B%20ARM64-0b0b0b)
 ![License: MIT](https://img.shields.io/badge/license-MIT-0b0b0b)
 ![Status: development build](https://img.shields.io/badge/status-development%20build-0b0b0b)
 
 [Why](#why-mprox-exists) · [Features](#what-you-get) · [Get started](#get-started) · [Connect T3 Code](#connect-t3-code) · [How it works](#how-it-works) · [Account switching](#how-account-switching-works) · [Build](#build-from-source) · [Credits](#credits)
 
 </div>
+
+## Download
+
+| Your PC | Portable download |
+| --- | --- |
+| Intel / AMD Windows PCs | [Windows x64 ZIP](https://github.com/nkcbuilds/mProx/releases/download/v0.1.1/mProx-windows-x64.zip) |
+| Windows on ARM | [Windows ARM64 ZIP](https://github.com/nkcbuilds/mProx/releases/download/v0.1.1/mProx-windows-arm64.zip) |
+
+[All releases and checksums](https://github.com/nkcbuilds/mProx/releases) · [GitHub Packages](https://github.com/nkcbuilds/mProx/pkgs/container/mprox-windows)
+
+Extract the ZIP and open **mProx.exe**, keeping **mprox-core.exe** beside it. Both downloads include their runtime. The Packages entry contains the same Windows ZIPs and checksums as an OCI artifact; use the ZIP links above for normal installation. Registry users can retrieve the bundle with `oras pull ghcr.io/nkcbuilds/mprox-windows:v0.1.1`.
 
 ![The mProx quota dashboard showing pooled session limits for five accounts, with recorded and projected usage](docs/mprox-dashboard.png)
 
@@ -39,20 +50,20 @@ mProx keeps CLIProxyAPI's proxy engine and fixes those problems:
 
 ## What you get
 
-- **One endpoint, many accounts.** T3 Code and Codex talk to `http://127.0.0.1:8317`, and mProx spreads work across every ChatGPT account you add.
+- **One endpoint, many accounts.** Connect Codex and Claude Code to `http://127.0.0.1:8317`. Add ChatGPT and Claude accounts from the desktop; each model uses its eligible provider pool.
 - **T3 Code features keep working.** Conversations stay on one account. Subagents and forks use their parent's account. Native Codex multi-agent, full-duplex Responses WebSockets and steering pass straight through.
 - **Automatic failover.** When an account runs out of quota, its conversations move to an account that still has quota. See [how switching works](#how-account-switching-works).
-- **A native desktop app.** Manage accounts, quotas, diagnostics and settings in a normal Windows window. The only browser step is OpenAI's own sign-in when you add an account.
+- **A native desktop app.** Manage accounts, quotas, diagnostics and settings in a normal Windows window. Adding an account opens its provider's browser sign-in.
 - **Runs in the background.** Close the window and the proxy keeps serving. You can optionally start it when you sign in to Windows, without administrator rights.
-- **Quota dashboard.** Session and weekly limits for the whole pool, with history, burn rate, a reset-aware forecast, and when the pool or the first account will run out.
+- **Quota dashboard.** Separate ChatGPT and Claude session and weekly pools, with history, burn rate and reset-aware estimates. Provider percentages are never added together.
 - **Private by default.** The proxy listens only on your own machine. Credentials stay in your Windows profile. Model lists ship inside the app, so mProx never calls home to a proxy-project server.
 
 ## Get started
 
-1. [Build](#build-from-source) `mProx-windows-x64.zip`, or download it from Releases once one is published. Extract it anywhere.
+1. [Download the ZIP for your PC](#download), or [build from source](#build-from-source). Extract it anywhere.
 2. Keep `mProx.exe` and `mprox-core.exe` in the same folder, then open **mProx.exe**.
 3. Click **Start proxy** at the bottom of the sidebar.
-4. Go to **Accounts → Add ChatGPT account** and sign in with OpenAI. Repeat this for each account.
+4. Go to **Accounts → Add ChatGPT account** or **Add Claude account** and sign in with that provider. Repeat this for each account.
 
 The proxy now runs in the background at `http://127.0.0.1:8317`, and quota readings start appearing within a few minutes.
 
@@ -65,6 +76,12 @@ Open the **Connect** page in mProx:
 3. *(Optional)* To see pooled usage inside T3 Code, add the hub address and management key from the same page under **Usage providers**.
 
 mProx never edits your T3 Code or Codex settings. T3 Code's built-in "Connect with ChatGPT" mode does not go through mProx. Treat the copied arguments and keys like passwords.
+
+### Connect Claude Code
+
+Add a Claude account, then open **Connect → Copy Claude environment**. The copied PowerShell commands set `ANTHROPIC_BASE_URL` to the local proxy and `ANTHROPIC_AUTH_TOKEN` to its client key, and clear `ANTHROPIC_API_KEY` to avoid conflicting authentication. Run those commands in the shell where you launch Claude Code. For a manually configured Claude provider in T3 Code, enter the same environment variable values in that provider's environment settings. Choose a Claude model available to your account. The management key is not used for inference.
+
+Claude quota collection reads the provider's OAuth usage endpoint without inference calls. Model-specific limits and extra usage billing are not pooled into the general session or weekly charts. Real-account Claude sign-in, renewal, and inference remain live validation steps; the automated desktop checks use local fixtures.
 
 ## How it works
 
