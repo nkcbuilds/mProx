@@ -141,6 +141,10 @@ internal sealed class Store(string root)
         "requires_openai_auth=false,supports_websockets=true,experimental_bearer_token=\"" + Connection.ClientKey + "\",http_headers={\"X-Api-Key\"=\"" +
         Connection.ClientKey + "\"}}'";
 
+    internal string ClaudeEnvironment => "$env:ANTHROPIC_BASE_URL = '" + Endpoint + "'" + Environment.NewLine +
+        "$env:ANTHROPIC_AUTH_TOKEN = '" + Connection.ClientKey + "'" + Environment.NewLine +
+        "$env:ANTHROPIC_API_KEY = ''";
+
     internal void SetAutostart(bool enabled)
     {
         using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
