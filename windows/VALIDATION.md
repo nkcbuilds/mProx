@@ -1,5 +1,28 @@
 # Initial Windows build validation
 
+## Claude accounts and desktop responsiveness (2026-12-05)
+
+The desktop now supports adding and reauthorizing Claude accounts through the maintained v8 OAuth API, collecting the Claude OAuth usage endpoint, displaying reported plan metadata, and copying Claude Code environment settings. Session and weekly quotas stay in separate provider pools. Model-specific Claude limits and extra usage billing are outside these charts.
+
+The UI now wraps toolbar and account controls at narrow widths, sizes explanatory cards to their text, fits the initial window to the working area, retains scroll position and keyboard focus across chart changes, and reapplies native dark styling to recreated controls. Background reads no longer disable account actions; an explicit refresh queues behind an active read. History loading during refresh runs off the UI thread, and forecast scans are cached across repaints.
+
+- 100 desktop/data checks passed, including mixed-provider collection, invalid quota and OAuth data, automatic sign-in completion and cancellation, client-key-only connection copying, provider filtering, delayed local responses, aging forecast invalidation, account identity retention, duplicate credential/history handling, and rendering after a lost refresh acknowledgement. The asynchronous refresh regression runs under the real WinForms message loop.
+- Native captures at 900, 1130, and 1440 client widths were visually inspected. The narrow-window runs also verify header separation, reachable account actions, wrapped quota controls, scrolling and keyboard focus.
+- 25 packaged Windows process checks passed, including Claude authorization URL generation, local callback startup and session cancellation, as well as daemon independence and crash recovery.
+- The standard Go server compiled. The desktop core and Claude handler Go test suites passed. The Windows x64 self-contained app and core were packaged together.
+
+Tests use isolated temporary data and local simulated responses. No real account was authorized and no paid inference was requested. Real Claude OAuth exchange/renewal, account eligibility, model-specific exhaustion, live T3 workflows, and physical monitor/DPI transitions remain unverified. Earlier results below describe their dated builds.
+
+### Broader audit and publishing
+
+The complete `go test ./... -count=1` run passed 112 package suites and failed two pre-existing Go tests under concurrent load: `internal/api/TestServerRejectsIncompleteUnauthenticatedRequestBodiesPromptly` (a 500 ms connection deadline) and `sdk/cliproxy/TestDiscoveryManagerConcurrentShutdownIsSafe` (initial advertisement setup). Both passed in isolation; the discovery test passed three consecutive repetitions. No Go production or test code changed in this update. The full run is recorded as failed, rather than reported as a complete pass.
+
+The audit fixed account-to-forecast association when credential order changes, forecast expiration without new journal writes, timestamp overflow from invalid reset durations, and per-account lines crossing collection gaps. The existing daemon/process boundaries were rechecked against the built app.
+
+Publishing now tests the core, Claude/OpenAI handlers, desktop UI, and process lifecycle before releasing native x64 and ARM64 packages. The release workflow publishes the identical ZIP files and checksums to GHCR as an OCI artifact, checks registry digests against the release files, and associates the package with this repository. A retry reuses existing release assets. README download links point directly to the versioned Windows builds. Workflow syntax was checked with actionlint; the ORAS artifact format was exercised locally before registry publication.
+
+Release-retry probes also verify that a complete, checksum-verified draft is published, an already-published release stays unchanged, and a bad checksum prevents draft publication.
+
 Tested on this Windows laptop on 2026-12-04, against the source and runtime versions in `versions.json`. This is an initial development build. Full T3 feature certification remains pending.
 
 A follow-up [code compatibility audit](CODE-COMPATIBILITY.md) reproduced and fixed missing proxy model discovery, exercised native model switches and concurrent forks, tested concurrent child-session affinity, and ran the installed Claude Code CLI through Codex translation and simulated quota failover. It also separates T3's control-plane behavior from model proxy behavior and records remaining live coverage.
@@ -13,7 +36,7 @@ The redesigned native Windows UI was built and checked on 2026-12-04. It follows
 - 23 Windows process checks passed, including the existing authentication, startup, OAuth URL/cancellation and lifecycle coverage, plus daemon-owned quota journaling and refresh after the desktop window exits.
 - Native windows were captured and visually inspected at 1440 and 1130 client widths. Populated captures use synthetic `.invalid` accounts and local test data; they are not evidence of the owner's live quotas. Empty production states contain no generated usage data. Per-monitor transitions, accessibility screen readers and Windows sign-in startup remain live checks.
 
-The collector queries only the Codex usage endpoint via the local management API. It records hashed identities, with 30-day / 100,000-sample retention. Forecasts require complete observations from every enabled account, readings younger than 15 minutes, future reported resets, and enough recent burn history. Other providers' desktop authorization and quota collection are not implemented. No real account login or paid inference was used for this update. The live T3 certification statuses remain pending.
+At the time of this initial update, the collector queried only the Codex usage endpoint via the local management API. It records hashed identities, with 30-day / 100,000-sample retention. Forecasts require complete observations from every enabled account, readings younger than 15 minutes, future reported resets, and enough recent burn history. Claude desktop authorization and collection were added on 2026-12-05 as described above. No real account login or paid inference was used for these updates. The live T3 certification statuses remain pending.
 
 Reproduce the current checks using the build and test commands in `README.md`. Local capture and check outputs are under `dist/ui-evidence` and are excluded from Git.
 

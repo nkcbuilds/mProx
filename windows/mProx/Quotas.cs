@@ -21,12 +21,18 @@ internal sealed record AccountInfo(string Id, string Name, string Email, string 
         var email = Api.Text(entry, "email");
         var provider = Api.Text(entry, "provider");
         if (provider.Length == 0) provider = Api.Text(entry, "type");
+        provider = provider.Trim().ToLowerInvariant();
         var accountId = Api.Text(claims, "chatgpt_account_id");
         var identity = provider + "|" + (accountId.Length > 0 ? accountId + "|" + email : name);
         var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..24];
         var disabled = Api.Flag(entry, "disabled");
+        var plan = provider == "claude" ? Api.Text(entry, "rate_limit_tier") switch {
+            "default_claude_max_5x" => "Max 5x", "default_claude_max_20x" => "Max 20x",
+            _ => Api.Text(entry, "organization_type") switch {
+                "claude_pro" => "Pro", "claude_max" => "Max", "claude_team" => "Team", "claude_enterprise" => "Enterprise", _ => "" }
+        } : Api.Text(claims, "plan_type");
         return new(id, name, email, provider, Api.Text(entry, "auth_index"), accountId,
-            Api.Text(claims, "plan_type"), disabled,
+            plan, disabled,
             disabled ? "Disabled" : Api.Flag(entry, "requires_sign_in") ? "Sign in required" : Api.Text(entry, "status"),
             Api.Flag(entry, "inference_verified"));
     }
@@ -80,23 +86,24 @@ internal sealed class QuotaCollector(Store store) : IDisposable
         var accounts = AccountInfo.ReadAll(credentials.RootElement);
         var readings = new List<QuotaReading>();
         // Timestamp the completed batch together so partial pools are never summed as full pools.
-        foreach (var account in accounts.Where(a => !a.Disabled && a.Provider == "codex"))
+        foreach (var account in accounts.Where(a => !a.Disabled && a.Provider is "codex" or "claude").DistinctBy(a => a.Id))
         {
             stop.ThrowIfCancellationRequested();
             try
             {
                 var headers = new Dictionary<string, string> { ["Authorization"] = "Bearer $TOKEN$", ["User-Agent"] = "codex_cli_rs" };
-                if (account.AccountId.Length > 0) headers["Chatgpt-Account-Id"] = account.AccountId;
+                if (account.Provider == "claude") { headers["anthropic-beta"] = "oauth-2025-04-20"; headers["User-Agent"] = "mProx"; }
+                else if (account.AccountId.Length > 0) headers["Chatgpt-Account-Id"] = account.AccountId;
                 using var response = await api.Post("/requests/api-call", new { auth_index = account.Index, method = "GET",
-                    url = "https://chatgpt.com/backend-api/wham/usage", header = headers });
+                    url = account.Provider == "claude" ? "https://api.anthropic.com/api/oauth/usage" : "https://chatgpt.com/backend-api/wham/usage", header = headers });
                 if (Api.Text(response.RootElement, "status_code") != "200")
                 {
                     readings.Add(new(account.Id, account.Provider, account.Plan, "Usage unavailable", []));
                     continue;
                 }
                 using var usage = JsonDocument.Parse(Api.Text(response.RootElement, "body"));
-                var windows = ParseWindows(usage.RootElement);
-                readings.Add(new(account.Id, account.Provider, Api.Text(usage.RootElement, "plan_type"),
+                var windows = account.Provider == "claude" ? ParseClaudeWindows(usage.RootElement) : ParseWindows(usage.RootElement);
+                readings.Add(new(account.Id, account.Provider, account.Provider == "claude" ? account.Plan : Api.Text(usage.RootElement, "plan_type"),
                     windows.Count == 0 ? "Limits not reported" : "Loaded", windows));
             }
             catch (Exception e) when (e is HttpRequestException or JsonException or InvalidOperationException or TaskCanceledException)
@@ -129,6 +136,21 @@ internal sealed class QuotaCollector(Store store) : IDisposable
         }
         return result;
     }
+    internal static List<QuotaWindow> ParseClaudeWindows(JsonElement usage)
+    {
+        var result = new List<QuotaWindow>();
+        if (usage.ValueKind != JsonValueKind.Object) return result;
+        foreach (var (key, kind, duration) in new[] { ("five_hour", "Session", 18000L), ("seven_day", "Weekly", 604800L) })
+        {
+            if (!usage.TryGetProperty(key, out var window) || window.ValueKind != JsonValueKind.Object ||
+                !window.TryGetProperty("utilization", out var used) || used.ValueKind != JsonValueKind.Number ||
+                !used.TryGetDouble(out var percent) || !double.IsFinite(percent) || percent < 0 || percent > 100) continue;
+            var reset = DateTimeOffset.TryParse(Api.Text(window, "resets_at"), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? Math.Max(0, at.ToUnixTimeSeconds()) : 0;
+            result.Add(new(kind, percent, reset, duration));
+        }
+        return result;
+    }
     public void Dispose() => wake.Dispose();
 }
 
@@ -138,6 +160,7 @@ internal sealed record PoolView(string Kind, int Total, int Loaded, double Remai
 {
     // Per-account remaining history, keyed by hashed identity; only complete pool batches are included.
     internal Dictionary<string, List<PoolPoint>> Series { get; init; } = [];
+    internal Dictionary<string, (QuotaWindow Window, double? Burn)> AccountWindows { get; init; } = [];
 }
 
 internal static class QuotaMath
@@ -147,9 +170,9 @@ internal static class QuotaMath
 
     internal static PoolView Pool(QuotaJournal journal, IEnumerable<AccountInfo> accounts, string kind, DateTimeOffset now, int burnHours)
     {
-        var active = accounts.Where(a => !a.Disabled && a.Provider == "codex").Select(a => a.Id).ToHashSet();
+        var active = accounts.Where(a => !a.Disabled && a.Provider is "codex" or "claude").Select(a => a.Id).ToHashSet();
         var current = journal.Accounts.Where(a => active.Contains(a.Id)).SelectMany(a => a.Windows.Where(w => w.Kind == kind)
-            .Select(w => (a.Id, Window: w))).ToList();
+            .Select(w => (a.Id, Window: w))).GroupBy(a => a.Id).Select(g => g.Last()).ToList();
         var fresh = journal.UpdatedAt > now.AddMinutes(-15) && journal.UpdatedAt <= now.AddMinutes(1) &&
             current.Count == active.Count && active.Count > 0 && current.All(w => w.Window.ResetAt > now.ToUnixTimeSeconds());
         var batches = journal.Samples.Where(s => active.Contains(s.Id) && s.Kind == kind).GroupBy(s => s.At)
@@ -173,12 +196,13 @@ internal static class QuotaMath
         double? burn = fresh && windows.All(w => w.Item2.HasValue) ? windows.Sum(w => w.Item2!.Value) : null;
         var resets = current.Where(w => w.Window.ResetAt > now.ToUnixTimeSeconds()).Select(w => DateTimeOffset.FromUnixTimeSeconds(w.Window.ResetAt)).ToList();
         return new(kind, active.Count, current.Count, current.Sum(a => 100 - a.Window.Used), fresh,
-            history, burn, resets.Count > 0 ? resets.Min() : null, windows) { Series = series };
+            history, burn, resets.Count > 0 ? resets.Min() : null, windows) {
+                Series = series, AccountWindows = current.Select((a, index) => (a.Id, Value: windows[index])).ToDictionary(a => a.Id, a => a.Value) };
     }
 
     internal static double? Burn(IEnumerable<QuotaSample> source)
     {
-        var samples = source.OrderBy(s => s.At).ToArray();
+        var samples = source.GroupBy(s => s.At).Select(g => g.Last()).OrderBy(s => s.At).ToArray();
         double used = 0, hours = 0;
         for (var i = 1; i < samples.Length; i++)
         {
@@ -216,7 +240,7 @@ internal static class QuotaMath
         while (at <= until)
         {
             if (at > after) yield return at;
-            if (w.DurationSeconds <= 0) yield break;
+            if (w.DurationSeconds <= 0 || w.DurationSeconds > (DateTimeOffset.MaxValue - at).TotalSeconds) yield break;
             at = at.AddSeconds(w.DurationSeconds);
         }
     }
