@@ -5,6 +5,7 @@
   "NativeCodexFixture": "0.173.0",
   "NativeClaudeFixture": "2.1.353",
   "ClaudeSupportAudit": "2026-12-22",
+  "DesktopUIAudit": "2026-12-22",
   "CodeCompatibilityAudit": "2026-12-04",
   "ModelCatalogs": "embedded at build time",
   "LiveCertification": "pending"

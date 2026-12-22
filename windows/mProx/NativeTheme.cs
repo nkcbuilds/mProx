@@ -19,7 +19,7 @@ internal static class NativeTheme
     }
     internal static void ApplyControls(Control root)
     {
-        foreach (var control in Descendants(root).Prepend(root).Where(c => c is ScrollableControl or DataGridView or TextBox or ListView))
+        foreach (var control in Descendants(root).Prepend(root).Where(c => c is ScrollableControl or DataGridView or TextBox or ListView or ScrollBar))
         {
             if (control.IsHandleCreated) SetWindowTheme(control.Handle, "DarkMode_Explorer", null);
             control.HandleCreated -= Dark;

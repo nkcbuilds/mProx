@@ -14,8 +14,9 @@ internal static class Theme
     internal static readonly Color Text = Color.FromArgb(237, 237, 237);
     internal static readonly Color Muted = Color.FromArgb(139, 139, 139);
     internal static readonly Color Faint = Color.FromArgb(96, 96, 96);
-    internal static readonly Color Blue = Color.FromArgb(122, 162, 247);
-    internal static readonly Color Coral = Color.FromArgb(234, 132, 101);
+    internal static readonly Color Codex = Color.FromArgb(77, 148, 255);
+    internal static readonly Color Claude = Color.FromArgb(244, 140, 56);
+    internal static readonly Color OtherProvider = Color.FromArgb(150, 150, 150);
     internal static readonly Color Green = Color.FromArgb(130, 211, 166);
 
     static readonly HashSet<string> Installed = new InstalledFontCollection().Families.Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -29,6 +30,14 @@ internal static class Theme
     internal static Font Font(float size = 10, bool bold = false) => new(bold ? TextSemibold : TextFamily, size, FontStyle.Regular);
     internal static Font Display(float size) => new(DisplaySemibold, size, FontStyle.Regular);
     internal static Font Icons(float size = 11) => new(IconFamily, size, FontStyle.Regular);
+
+    internal static Color ProviderColor(string provider) => provider switch { "codex" => Codex, "claude" => Claude, _ => OtherProvider };
+    internal static Color Shade(Color color, double amount)
+    {
+        var target = amount >= 0 ? 255 : 0; var blend = Math.Clamp(Math.Abs(amount), 0, 1);
+        int Mix(int component) => (int)Math.Round(component + (target - component) * blend);
+        return Color.FromArgb(color.A, Mix(color.R), Mix(color.G), Mix(color.B));
+    }
 
     internal static GraphicsPath Round(RectangleF bounds, float radius = 12)
     {
@@ -48,10 +57,8 @@ internal static class Theme
         if (providerIcons.TryGetValue(key, out var cached)) return cached;
         var (a, b, letter) = provider switch
         {
-            "codex" => (Color.FromArgb(104, 140, 255), Color.FromArgb(150, 112, 255), ">"),
-            "claude" => (Color.FromArgb(234, 132, 101), Color.FromArgb(214, 98, 70), "C"),
-            "antigravity" => (Color.FromArgb(80, 150, 255), Color.FromArgb(70, 110, 230), "A"),
-            "gemini" => (Color.FromArgb(90, 170, 255), Color.FromArgb(170, 120, 255), "G"),
+            "codex" => (Shade(Codex, .12), Shade(Codex, -.25), ">"),
+            "claude" => (Shade(Claude, .12), Shade(Claude, -.22), "C"),
             _ => (Color.FromArgb(120, 120, 120), Color.FromArgb(80, 80, 80), provider.Length > 0 ? provider[..1].ToUpperInvariant() : "?"),
         };
         var bitmap = new Bitmap(size, size);

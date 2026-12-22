@@ -147,14 +147,19 @@ internal sealed class Store(string root)
 
     internal void SetAutostart(bool enabled)
     {
+        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate the mProx executable.");
         using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
-        if (enabled) key.SetValue("mProx", $"\"{Environment.ProcessPath}\" --daemon --data \"{Root}\"");
-        else key.DeleteValue("mProx", false);
+        if (enabled) key.SetValue("mProx", StartupRegistration.BuildCommand(executable, Root));
+        else if (StartupRegistration.Matches(key.GetValue("mProx") as string, executable, Root)) key.DeleteValue("mProx", false);
     }
 
     internal bool Autostart
     {
-        get { using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"); return key?.GetValue("mProx") is string; }
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+            return Environment.ProcessPath is { } executable && StartupRegistration.Matches(key?.GetValue("mProx") as string, executable, Root);
+        }
     }
 }
 

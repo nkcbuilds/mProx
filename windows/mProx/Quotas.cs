@@ -175,7 +175,8 @@ internal static class QuotaMath
             .Select(w => (a.Id, Window: w))).GroupBy(a => a.Id).Select(g => g.Last()).ToList();
         var fresh = journal.UpdatedAt > now.AddMinutes(-15) && journal.UpdatedAt <= now.AddMinutes(1) &&
             current.Count == active.Count && active.Count > 0 && current.All(w => w.Window.ResetAt > now.ToUnixTimeSeconds());
-        var batches = journal.Samples.Where(s => active.Contains(s.Id) && s.Kind == kind).GroupBy(s => s.At)
+        var relevant = journal.Samples.Where(s => s.Kind == kind && active.Contains(s.Id)).ToList();
+        var batches = relevant.GroupBy(s => s.At)
             .OrderBy(g => g.Key).Where(g => active.Count > 0 && g.Select(s => s.Id).Distinct().Count() == active.Count)
             .Select(g => (At: g.Key, Samples: g.GroupBy(s => s.Id).ToDictionary(a => a.Key, a => a.Last()))).ToList();
         var history = new List<PoolPoint>();
@@ -191,8 +192,12 @@ internal static class QuotaMath
             }
             history.Add(new(batch.At, batch.Samples.Values.Sum(s => 100 - s.Used), drain));
         }
-        var series = active.ToDictionary(id => id, id => batches.Where(b => b.Samples.ContainsKey(id)).Select(b => new PoolPoint(b.At, 100 - b.Samples[id].Used)).ToList());
-        var windows = current.Select(a => (a.Window, Burn(journal.Samples.Where(s => s.Id == a.Id && s.Kind == kind && s.At >= now.AddHours(-burnHours))))).ToList();
+        var series = active.ToDictionary(id => id, _ => new List<PoolPoint>());
+        foreach (var batch in batches)
+            foreach (var (id, sample) in batch.Samples) series[id].Add(new PoolPoint(batch.At, 100 - sample.Used));
+        var since = now.AddHours(-burnHours);
+        var recent = relevant.Where(s => s.At >= since).ToLookup(s => s.Id);
+        var windows = current.Select(a => (a.Window, Burn(recent[a.Id]))).ToList();
         double? burn = fresh && windows.All(w => w.Item2.HasValue) ? windows.Sum(w => w.Item2!.Value) : null;
         var resets = current.Where(w => w.Window.ResetAt > now.ToUnixTimeSeconds()).Select(w => DateTimeOffset.FromUnixTimeSeconds(w.Window.ResetAt)).ToList();
         return new(kind, active.Count, current.Count, current.Sum(a => 100 - a.Window.Used), fresh,

@@ -8,7 +8,20 @@ using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 
-if (args.Length != 2) throw new ArgumentException("Usage: smoke-tests <manager.exe> <core.exe>");
+var startupOnly = args.Length == 1 && args[0] == "--startup-tests-only";
+if (!startupOnly && args.Length != 2) throw new ArgumentException("Usage: smoke-tests <manager.exe> <core.exe> or --startup-tests-only");
+var passed = 0;
+void Check(bool valid, string label)
+{
+    if (!valid) throw new Exception("FAIL: " + label);
+    Console.WriteLine("PASS: " + label); passed++;
+}
+StartupChecks.Run(Check);
+if (startupOnly)
+{
+    Console.WriteLine($"{passed} startup checks passed without changing registry or proxy state.");
+    return;
+}
 var manager = Path.GetFullPath(args[0]);
 var core = Path.GetFullPath(args[1]);
 var root = Path.Combine(Path.GetTempPath(), "mProx-smoke-" + Guid.NewGuid().ToString("N"));
@@ -16,12 +29,6 @@ Directory.CreateDirectory(root);
 var portPicker = new TcpListener(IPAddress.Loopback, 0); portPicker.Start();
 var port = ((IPEndPoint)portPicker.LocalEndpoint).Port; portPicker.Stop();
 var spawned = new List<Process>();
-var passed = 0;
-void Check(bool valid, string label)
-{
-    if (!valid) throw new Exception("FAIL: " + label);
-    Console.WriteLine("PASS: " + label); passed++;
-}
 Process Start(params string[] command)
 {
     var info = new ProcessStartInfo(manager) { UseShellExecute = false, CreateNoWindow = true,

@@ -1,6 +1,20 @@
 # Initial Windows build validation
 
-## Claude revalidation and original routing (2026-12-22)
+## v0.1.3 UI graphs, responsiveness, and startup (2026-12-22)
+
+The UI now consistently uses blue for Codex and orange for Claude, rather than colouring charts by their session/weekly window. Account views stack provider-coloured bands on the pool-total scale. Drain charts use readable, non-overlapping bins and time-weighted averages, excluding missing collection intervals and reset boundaries. Historical gaps remain visible, range edges include neighboring observations, and reset labels no longer crowd the graph.
+
+View-only controls update existing charts instead of rebuilding the entire page. Pool summaries and rendered chart layers are cached; hover and short timer ticks reuse them. Initial history loading and refresh-time summaries run off the UI thread. Start/Stop controls reflect the actual daemon state and remain correct after account operations.
+
+- 159 UI/data checks passed in independent parent runs, covering the existing provider/OAuth/data checks plus provider-colour pixel audits, stacked totals, graph gaps and edges, bin sizing, uneven refresh cadence, date ranges, 900/1130-pixel layouts, scroll/focus retention, daemon control states, and asynchronous history loading.
+- Synthetic journals cover about 55,000 samples and the 100,000-sample retention cap. The asynchronous initial-load regression reads a 100,000-sample file and runs under the real WinForms message loop. The first draft of that fixture used only `DoEvents` and failed with a control-disposal exception; it was corrected to use the same message-loop scheduling as production before validation passed.
+- Nine isolated startup checks passed. Windows command-line parsing verifies paths containing spaces, trailing separators, drive roots and UNC roots, preserving the data profile's existing control-pipe identity. Startup detection is scoped to both the executable and data directory, and disabling another copy cannot unregister the current installation.
+- Parent-inspected captures cover both providers, both quota windows, stacked and drain views, hover tooltips, and narrow layouts. These are synthetic WinForms captures, not live-account screenshots.
+- The self-contained Windows x64 package passed all 34 startup/process checks. The desktop core, Claude API handler, and OpenAI API handler Go suites passed again, and the standard server compiled. No Go source or routing/profile setting changed; the earlier complete 114-suite Go run is recorded in the v0.1.2 section rather than claimed as a new full-suite run here.
+
+The installed v0.1.0 app/core were not restarted, replaced, or stopped. At the user's request, its background daemon was registered in the current user's Windows sign-in startup entry and the command was read back; an actual sign-out/reboot was not performed. The native Computer Use helper was unavailable, so compositor-specific scrollbar appearance and physical monitor/DPI transitions remain unverified. The original inference, routing, retries, credentials and configuration are unchanged. Earlier dated sections describe their own builds.
+
+## v0.1.2 Claude revalidation and original routing (2026-12-22)
 
 The unshipped parallel-child investigation changes were discarded. The desktop profile retains the original parent-account inheritance, one additional credential retry round, five credentials per round, and no cooldown waiting. There is no added child-count limit, independent-child routing change, or startup configuration migration. The inference runtime and desktop production code are unchanged from the reviewed `acbe5326` baseline.
 
