@@ -6,7 +6,7 @@ mProx is an independent fork of CLIProxyAPI for ChatGPT and Claude accounts. It 
 
 ## Run
 
-Download the [Windows x64 ZIP](https://github.com/nkcbuilds/mProx/releases/download/v0.1.1/mProx-windows-x64.zip) or [ARM64 ZIP](https://github.com/nkcbuilds/mProx/releases/download/v0.1.1/mProx-windows-arm64.zip). [Releases](https://github.com/nkcbuilds/mProx/releases) has checksums and release notes. [GitHub Packages](https://github.com/nkcbuilds/mProx/pkgs/container/mprox-windows) contains the same bundles as OCI artifacts for registry clients; it is not a runnable container image.
+Download the [Windows x64 ZIP](https://github.com/nkcbuilds/mProx/releases/download/v0.1.2/mProx-windows-x64.zip) or [ARM64 ZIP](https://github.com/nkcbuilds/mProx/releases/download/v0.1.2/mProx-windows-arm64.zip). [Releases](https://github.com/nkcbuilds/mProx/releases) has checksums and release notes. [GitHub Packages](https://github.com/nkcbuilds/mProx/pkgs/container/mprox-windows) contains the same bundles as OCI artifacts for registry clients; it is not a runnable container image.
 
 Keep `mProx.exe` and `mprox-core.exe` together and open `mProx.exe`. Click **Start proxy**, then open **Accounts → Add ChatGPT account** or **Add Claude account**. Open **Connect** for Codex launch arguments, Claude environment variables, and usage-hub connection details. Create a manually configured provider in T3 Code, retaining its native binary and existing profile. mProx never rewrites shared Codex configuration or T3 Code settings.
 

@@ -3,7 +3,8 @@
   "T3CodeReference": "62c98d9d50631f8b29c6eada597fd7425e219884",
   "InstalledT3Code": "0.1.14-nightly.20261203.5664",
   "NativeCodexFixture": "0.173.0",
-  "NativeClaudeFixture": "2.1.335",
+  "NativeClaudeFixture": "2.1.353",
+  "ClaudeSupportAudit": "2026-12-22",
   "CodeCompatibilityAudit": "2026-12-04",
   "ModelCatalogs": "embedded at build time",
   "LiveCertification": "pending"

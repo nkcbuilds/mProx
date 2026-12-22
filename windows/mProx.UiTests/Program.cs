@@ -24,6 +24,21 @@ internal static class Program
         var store = new Store(root); store.Ensure(8317);
         try
         {
+            var profile = File.ReadAllText(store.ConfigPath);
+            Check(profile.Contains("session-affinity-subagents: true") && profile.Contains("request-retry: 1") &&
+                profile.Contains("max-retry-credentials: 5") && profile.Contains("max-retry-interval: 0") &&
+                !profile.Contains("session-affinity-subagent-max-per-auth:"),
+                "new installs retain the original routing and retry defaults without a child-agent cap");
+            store.Ensure(8317);
+            Check(File.ReadAllText(store.ConfigPath) == profile, "repeated startup leaves the original configuration unchanged");
+            var customConfig = Encoding.UTF8.GetBytes(profile.Replace("session-affinity-subagents: true", "session-affinity-subagents: false")
+                .Replace("request-retry: 1", "request-retry: 0").Replace("max-retry-credentials: 5", "max-retry-credentials: 2")
+                .Replace("max-retry-interval: 0", "max-retry-interval: 45"));
+            File.WriteAllBytes(store.ConfigPath, customConfig);
+            store.Ensure(8318);
+            Check(File.ReadAllBytes(store.ConfigPath).SequenceEqual(customConfig) && store.Connection.Port == 8317,
+                "startup preserves existing custom configuration byte-for-byte and retains its connection port");
+            File.WriteAllText(store.ConfigPath, profile);
             var now = DateTimeOffset.UtcNow;
             var reset = now.AddHours(3).ToUnixTimeSeconds();
             var weeklyReset = now.AddDays(2).ToUnixTimeSeconds();

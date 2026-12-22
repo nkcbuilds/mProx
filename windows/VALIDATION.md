@@ -1,5 +1,22 @@
 # Initial Windows build validation
 
+## Claude revalidation and original routing (2026-12-22)
+
+The unshipped parallel-child investigation changes were discarded. The desktop profile retains the original parent-account inheritance, one additional credential retry round, five credentials per round, and no cooldown waiting. There is no added child-count limit, independent-child routing change, or startup configuration migration. The inference runtime and desktop production code are unchanged from the reviewed `acbe5326` baseline.
+
+- 103 desktop/data checks passed, including Claude authorization-address validation, callback state checks, sign-in completion/cancellation, separate Claude quota collection and display, provider filtering, client-key-only connection settings, and asynchronous refresh behavior.
+- New startup regressions verify the original routing defaults and byte-for-byte preservation of an existing custom configuration, including its existing connection port.
+- Installed Claude Code 2.1.353 completed the native CLI fixture through the Messages-to-Codex proxy path after a simulated first-account quota refusal. It used an isolated temporary CLI configuration, fake credentials, and a local model backend.
+- The desktop core, Claude authentication, and Claude API handler Go package suites passed.
+- The self-contained Windows x64 package passed all 25 isolated process checks, including Claude authorization URL/callback setup and cancellation, daemon independence, and crash recovery. The standard Go server also compiled.
+- Claude quota and connection captures were inspected, including the narrow 900-pixel connection view.
+
+The initial unrestricted `go test ./... -count=1` run passed 110 package suites and failed four packages: a 500 ms HTTP connection-close deadline, the Claude cache-control test's 20 ms performance threshold, a WebSocket error-frame assertion, and two Home lifecycle synchronization assertions. No runtime or test thresholds were changed. The HTTP and Claude performance tests each passed three isolated repetitions; the WebSocket overload test passed 20 isolated repetitions.
+
+The complete controlled rerun, `go test -p 2 -parallel 2 ./... -count=1`, passed all 114 tested package suites, including the full Claude authentication, management OAuth, provider executor, translator, API handler, and SDK suites. Both the initial failures and the successful lower-parallelism rerun are recorded here rather than describing the initial run as a pass.
+
+The installed mProx 0.1.0 process and its configuration were inspected read-only and were not replaced, restarted, or modified. No Claude credential is connected locally. Real Anthropic authorization-code exchange, token renewal, inference, live account eligibility, and complete T3 workflows therefore remain unverified; no paid inference was requested. This remains a development release, not full live-provider certification.
+
 ## Claude accounts and desktop responsiveness (2026-12-05)
 
 The desktop now supports adding and reauthorizing Claude accounts through the maintained v8 OAuth API, collecting the Claude OAuth usage endpoint, displaying reported plan metadata, and copying Claude Code environment settings. Session and weekly quotas stay in separate provider pools. Model-specific Claude limits and extra usage billing are outside these charts.

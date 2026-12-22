@@ -20,12 +20,12 @@ A Windows desktop app and background daemon. A fork of [CLIProxyAPI](https://git
 
 | Your PC | Portable download |
 | --- | --- |
-| Intel / AMD Windows PCs | [Windows x64 ZIP](https://github.com/nkcbuilds/mProx/releases/download/v0.1.1/mProx-windows-x64.zip) |
-| Windows on ARM | [Windows ARM64 ZIP](https://github.com/nkcbuilds/mProx/releases/download/v0.1.1/mProx-windows-arm64.zip) |
+| Intel / AMD Windows PCs | [Windows x64 ZIP](https://github.com/nkcbuilds/mProx/releases/download/v0.1.2/mProx-windows-x64.zip) |
+| Windows on ARM | [Windows ARM64 ZIP](https://github.com/nkcbuilds/mProx/releases/download/v0.1.2/mProx-windows-arm64.zip) |
 
 [All releases and checksums](https://github.com/nkcbuilds/mProx/releases) · [GitHub Packages](https://github.com/nkcbuilds/mProx/pkgs/container/mprox-windows)
 
-Extract the ZIP and open **mProx.exe**, keeping **mprox-core.exe** beside it. Both downloads include their runtime. The Packages entry contains the same Windows ZIPs and checksums as an OCI artifact; use the ZIP links above for normal installation. Registry users can retrieve the bundle with `oras pull ghcr.io/nkcbuilds/mprox-windows:v0.1.1`.
+Extract the ZIP and open **mProx.exe**, keeping **mprox-core.exe** beside it. Both downloads include their runtime. The Packages entry contains the same Windows ZIPs and checksums as an OCI artifact; use the ZIP links above for normal installation. Registry users can retrieve the bundle with `oras pull ghcr.io/nkcbuilds/mprox-windows:v0.1.2`.
 
 ![The mProx quota dashboard showing pooled session limits for five accounts, with recorded and projected usage](docs/mprox-dashboard.png)
 
