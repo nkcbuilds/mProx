@@ -9,7 +9,9 @@ using System.Text;
 using System.Text.Json;
 
 var startupOnly = args.Length == 1 && args[0] == "--startup-tests-only";
-if (!startupOnly && args.Length != 2) throw new ArgumentException("Usage: smoke-tests <manager.exe> <core.exe> or --startup-tests-only");
+var updatesOnly = args.Length == 1 && args[0] == "--update-tests-only";
+var updatePackage = args.Length == 3 && args[0] == "--update-package-tests";
+if (!startupOnly && !updatesOnly && !updatePackage && args.Length != 2) throw new ArgumentException("Usage: smoke-tests <manager.exe> <core.exe>, --startup-tests-only, --update-tests-only or --update-package-tests <manager.exe> <core.exe>");
 var passed = 0;
 void Check(bool valid, string label)
 {
@@ -17,6 +19,13 @@ void Check(bool valid, string label)
     Console.WriteLine("PASS: " + label); passed++;
 }
 StartupChecks.Run(Check);
+if (updatesOnly || updatePackage)
+{
+    await UpdateChecks.Run(Check);
+    if (updatePackage) await UpdateChecks.Packaged(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), Check);
+    Console.WriteLine($"{passed} startup/update checks passed.");
+    return;
+}
 if (startupOnly)
 {
     Console.WriteLine($"{passed} startup checks passed without changing registry or proxy state.");

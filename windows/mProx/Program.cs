@@ -15,6 +15,7 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if (Value(args, "--apply-update") is { } updatePlan) return UpdateInstaller.Run(updatePlan);
         var store = new Store(Value(args, "--data") ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "mProx"));
         try
@@ -50,7 +51,9 @@ internal static class Program
                 bitmap.Save(capture);
                 return 0;
             }
-            Application.Run(new MainForm(store));
+            var manager = new MainForm(store);
+            if (Value(args, "--update-result") is { } updateResult) manager.ShowUpdateResult(updateResult);
+            Application.Run(manager);
             return 0;
         }
         catch (Exception error)
@@ -163,7 +166,7 @@ internal sealed class Store(string root)
     }
 }
 
-internal sealed record DaemonState(string Phase, int? CorePid, int Restarts);
+internal sealed record DaemonState(string Phase, int? CorePid, int Restarts, int DaemonPid = 0);
 
 internal static class Supervisor
 {
@@ -300,7 +303,7 @@ internal static class Supervisor
                 using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
                 var command = await reader.ReadLineAsync(requestTimeout.Token);
                 if (command == "refresh-quotas") collector.RequestRefresh();
-                await writer.WriteLineAsync(JsonSerializer.Serialize(state()));
+                await writer.WriteLineAsync(JsonSerializer.Serialize(state() with { DaemonPid = Environment.ProcessId }));
                 if (command == "stop") stop.Cancel();
             }
             catch (OperationCanceledException) { }

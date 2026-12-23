@@ -20,12 +20,14 @@ A Windows desktop app and background daemon. A fork of [CLIProxyAPI](https://git
 
 | Your PC | Portable download |
 | --- | --- |
-| Intel / AMD Windows PCs | [Windows x64 ZIP](https://github.com/nkcbuilds/mProx/releases/download/v0.1.3/mProx-windows-x64.zip) |
-| Windows on ARM | [Windows ARM64 ZIP](https://github.com/nkcbuilds/mProx/releases/download/v0.1.3/mProx-windows-arm64.zip) |
+| Intel / AMD Windows PCs | [Windows x64 ZIP](https://github.com/nkcbuilds/mProx/releases/download/v0.1.4/mProx-windows-x64.zip) |
+| Windows on ARM | [Windows ARM64 ZIP](https://github.com/nkcbuilds/mProx/releases/download/v0.1.4/mProx-windows-arm64.zip) |
 
 [All releases and checksums](https://github.com/nkcbuilds/mProx/releases) · [GitHub Packages](https://github.com/nkcbuilds/mProx/pkgs/container/mprox-windows)
 
-Extract the ZIP and open **mProx.exe**, keeping **mprox-core.exe** beside it. Both downloads include their runtime. The Packages entry contains the same Windows ZIPs and checksums as an OCI artifact; use the ZIP links above for normal installation. Registry users can retrieve the bundle with `oras pull ghcr.io/nkcbuilds/mprox-windows:v0.1.3`.
+Extract the ZIP and open **mProx.exe**, keeping **mprox-core.exe** beside it. Both downloads include their runtime. The Packages entry contains the same Windows ZIPs and checksums as an OCI artifact; use the ZIP links above for normal installation. Registry users can retrieve the bundle with `oras pull ghcr.io/nkcbuilds/mprox-windows:v0.1.4`.
+
+From v0.1.4, open **Settings → App updates → Check for updates** to get future versions. Updates download and verify before restarting the app and a running proxy, with your confirmation. Accounts, keys, settings and history stay in place. Earlier versions need one manual upgrade: stop the proxy, close mProx, replace the two executable files from the new ZIP in the same app folder, then reopen it. There is no uninstall step.
 
 ![The mProx quota dashboard showing pooled session limits for five accounts, with recorded and projected usage](docs/mprox-dashboard.png)
 

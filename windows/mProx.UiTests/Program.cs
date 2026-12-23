@@ -177,6 +177,30 @@ internal static class Program
                         var add = Find(form, "Add Claude account"); var bar = add.Parent!;
                         Check(bar.Controls.Cast<Control>().All(c => c.Right <= bar.ClientSize.Width && c.Bottom <= bar.ClientSize.Height), $"account actions remain reachable at {width}px");
                     }
+                    if (target == "Settings")
+                    {
+                        var updates = All(form).Single(c => c.Name == "updates");
+                        var checkUpdate = All(updates).Single(c => c.Name == "checkUpdates");
+                        Check(checkUpdate.Enabled && !All(updates).Single(c => c.Name == "installUpdate").Visible &&
+                            All(updates).OfType<Label>().Any(l => l.Text.Contains(AppUpdates.CurrentVersion)), "Settings shows the installed version and requires an update check before installation");
+                        Check(updates.Controls.Cast<Control>().All(c => c.Right <= updates.ClientSize.Width && c.Bottom <= updates.ClientSize.Height), $"update controls and description fit at {width}px");
+                        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                        var releaseField = typeof(MainForm).GetField("availableUpdate", flags)!;
+                        var workingField = typeof(MainForm).GetField("updateWorking", flags)!;
+                        var syncUpdate = typeof(MainForm).GetMethod("UpdateControls", flags)!;
+                        releaseField.SetValue(form, new UpdateRelease("v9.9.9", "9.9.9", "x64", new Uri("https://example.invalid/package"), new Uri("https://example.invalid/sums"), new string('a', 64), 100));
+                        syncUpdate.Invoke(form, null); Application.DoEvents();
+                        Check(All(updates).Single(c => c.Name == "installUpdate").Visible && All(updates).Single(c => c.Name == "installUpdate").Enabled,
+                            "a discovered release enables the installation action");
+                        Capture(form, Path.Combine(output, $"updates-available-{width}.png"));
+                        workingField.SetValue(form, true); syncUpdate.Invoke(form, null); Application.DoEvents();
+                        var cancelUpdate = All(updates).Single(c => c.Name == "cancelUpdate");
+                        Check(cancelUpdate.Visible && cancelUpdate.Enabled && !checkUpdate.Enabled && !All(updates).Single(c => c.Name == "installUpdate").Enabled,
+                            "update downloads expose cancellation and prevent duplicate update actions");
+                        Check(cancelUpdate.Parent!.Controls.Cast<Control>().Where(c => c.Visible).All(c => c.Right <= c.Parent!.ClientSize.Width && c.Bottom <= c.Parent!.ClientSize.Height),
+                            $"available, download and cancel actions fit at {width}px");
+                        workingField.SetValue(form, false); releaseField.SetValue(form, null); syncUpdate.Invoke(form, null);
+                    }
                     Capture(form, Path.Combine(output, target.Replace(' ', '-').ToLowerInvariant() + $"-{width}.png"));
                 }
             }

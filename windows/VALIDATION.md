@@ -1,5 +1,17 @@
 # Initial Windows build validation
 
+## v0.1.4 built-in desktop updater (2026-12-23)
+
+Settings now shows the installed version, checks GitHub releases on request (including development releases), and offers an architecture-matched download and installation. Downloads are cancellable and complete checksum, package, provenance, version and executable checks before any proxy interruption. Installation requires confirmation, uses a temporary copy of the manager, preserves the data profile and startup path, and restarts a proxy only if it was already running. File replacement failures and failed startup checks restore previous app files; the latest backup and result remain beside the app. Older successful backups are pruned after another successful update. Versions before v0.1.4 need one manual upgrade to obtain this feature.
+
+- 174 UI/data checks passed, including installed-version display, initially unavailable install actions, available-release/download/cancel states and control layout at 900, 1130 and 1440 pixels. Synthetic Settings captures were inspected.
+- 51 startup/update checks passed against the self-contained x64 manager/core. Fixtures cover version and preview ordering, drafts, architecture selection, no downgrade offers, trusted release URLs, API rate limiting, cancellation, streamed downloads, size limits, matching release/asset/executable checksums, clean build provenance, wrong versions/architectures, unexpected files and archive traversal.
+- Packaged installation checks exercise the copied installer with paths containing spaces and apostrophes, exclusive installation locking, locked app files, startup-failure rollback, a complete stop/replace/restart cycle with fresh daemon/core PIDs, preserving configuration/connection keys/credentials/history/unrelated app files, and leaving a stopped proxy stopped. Downloads and rejected packages are checked against a running fixture proxy to verify its PIDs do not change.
+- The original packaged process suite passed all 34 checks. The standard Go server compiled; no Go source or routing/profile setting changed.
+- The first new fixture compared a never-started configuration against one after the core's normal first-start management-key normalization. The fixture was corrected to snapshot the established profile after its first ready state; subsequent updates preserve that configuration byte-for-byte.
+
+Tests use isolated profiles, synthetic release metadata and local fixture downloads. Fixture archives explicitly identify themselves as clean builds for validator testing and are not published. Real GitHub assets are independently checked during publication. The installed v0.1.0 app/core were not restarted, replaced or stopped. Physical DPI transitions, real Claude OAuth renewal/inference and recovery after power loss during replacement remain outside automated acceptance. An interrupted replacement retains its backup for manual recovery.
+
 ## v0.1.3 UI graphs, responsiveness, and startup (2026-12-22)
 
 The UI now consistently uses blue for Codex and orange for Claude, rather than colouring charts by their session/weekly window. Account views stack provider-coloured bands on the pool-total scale. Drain charts use readable, non-overlapping bins and time-weighted averages, excluding missing collection intervals and reset boundaries. Historical gaps remain visible, range edges include neighboring observations, and reset labels no longer crowd the graph.

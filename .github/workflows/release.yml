@@ -60,6 +60,9 @@ jobs:
       - name: UI and quota tests
         shell: pwsh
         run: dotnet run --project windows/mProx.UiTests -c Release -- dist/ui-evidence
+      - name: Packaged update and rollback tests
+        shell: pwsh
+        run: dotnet run --project windows/mProx.SmokeTests -c Release -- --update-package-tests dist/windows/mProx.exe dist/windows/mprox-core.exe
       - name: Upload package
         uses: actions/upload-artifact@v4
         with:

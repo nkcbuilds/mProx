@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace MProx;
 
-internal sealed class MainForm : Form
+internal sealed partial class MainForm : Form
 {
     readonly Store store;
     readonly Panel body = new(), page = new();
@@ -452,6 +452,7 @@ internal sealed class MainForm : Form
         check.CheckedChanged += (_, _) => { try { store.SetAutostart(check.Checked); note.Text = check.Checked ? "Windows sign-in startup enabled." : "Windows sign-in startup disabled."; } catch (Exception error) { note.Text = error.Message; } };
         startup.Controls.Add(check); startup.Controls.Add(new Label { Text = "Runs independently of this window. Your laptop can still sleep normally.", ForeColor = Theme.Muted, Location = new Point(25, 104), Size = new Size(800, 24) });
         AddStack(stack, startup);
+        AddStack(stack, BuildUpdates());
         AddStack(stack, InfoCard("Private local storage", "Credentials and keys are restricted to your Windows user, SYSTEM and Administrators. Quota history stores hashed account identities, never tokens or emails.", "Open data folder", () => Process.Start(new ProcessStartInfo("explorer.exe", store.Root) { UseShellExecute = true }), 162));
         AddStack(stack, InfoCard("History and privacy", "Quota observations are retained for 30 days, with a bounded journal. Emails are hidden on every app launch. Usage endpoints are polled every five minutes without making model inference calls.", "Open quota management", () => Navigate("Quota Management"), 162));
     }
