@@ -37,6 +37,8 @@ docs/*
 !docs/websocket-tunnel.md
 !docs/websocket-tunnel_CN.md
 !docs/mprox-*.png
+!docs/HISTORY.md
+!docs/history-commit-map.csv
 AGENTS.md
 CLAUDE.md
 GEMINI.md
